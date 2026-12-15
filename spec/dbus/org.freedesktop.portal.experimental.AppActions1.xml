@@ -11,16 +11,24 @@
       user-approved connections and desktop-drawn confirmation prompts.
 
       Every method rejects callers with an empty app ID with
-      ``org.freedesktop.portal.Error.NotAllowed``. Clients need the
-      ``org.freedesktop.portal.experimental.AppActions1`` entitlement and
-      providers the ``org.freedesktop.portal.experimental.AppActions1.Provider``
-      entitlement.
+      ``org.freedesktop.portal.Error.NotAllowed``.
+
+      Entitlements:
+
+      * ``org.freedesktop.portal.experimental.AppActions1`` · version 1
+
+        Needed by clients.
+
+      * ``org.freedesktop.portal.experimental.AppActions1.Provider`` · version 0
+
+        Needed by providers. Version 0 means every sandboxed provider must
+        declare it explicitly.
 
       Request responses use the codes 0 (success), 1 (denied by the user) and
       2 (other). Response code 2 carries a ``reason`` key, one of ``failed``,
       ``not_running`` or ``prompt_unavailable``, and any response may carry
-      ``error_message`` (``s``). ``Response`` and ``Progress`` are sent only to
-      the calling client.
+      ``error_message`` (``s``). ``Response`` is sent only to the calling
+      client.
 
       This documentation describes version 1 of this interface.
   -->
@@ -125,7 +133,8 @@
 
         * ``locale`` (``s``)
 
-          BCP 47 language tag for titles and descriptions.
+          BCP 47 language tag for titles and descriptions, passed to the
+          provider.
     -->
     <method name="ListActions">
       <arg type="s" name="app_id" direction="in"/>
@@ -135,8 +144,6 @@
 
     <!--
         Invoke:
-        @parent_window: Identifier for the application window, see
-          :doc:`window-identifiers`.
         @app_id: App ID of the provider.
         @action: Name of the action.
         @arguments: JSON object with the arguments. At most 1 MiB.
@@ -145,12 +152,11 @@
           representing this call. Calling ``Close`` on it cancels the call.
 
         Calls an action. Fails with ``org.freedesktop.portal.Error.NotAllowed``
-        if the caller is not connected or has not approved the action, with
-        ``org.freedesktop.portal.Error.NotFound`` if the action does not exist,
-        with ``org.freedesktop.portal.Error.InvalidArgument`` if @arguments is
+        if the caller is not connected, or if the action has not been approved
+        or does not exist, with ``org.freedesktop.portal.Error.InvalidArgument`` if @arguments is
         not a JSON object within the limits, and with
-        ``org.freedesktop.portal.Error.Failed`` if the caller already has 8
-        calls waiting for a prompt.
+        ``org.freedesktop.portal.Error.Failed`` if the action is an ``always``
+        action and the caller already has 8 calls waiting for a prompt.
 
         Supported keys in the @options vardict include:
 
@@ -178,7 +184,6 @@
           The JSON result, for response 0.
     -->
     <method name="Invoke">
-      <arg type="s" name="parent_window" direction="in"/>
       <arg type="s" name="app_id" direction="in"/>
       <arg type="s" name="action" direction="in"/>
       <arg type="s" name="arguments" direction="in"/>
@@ -190,15 +195,19 @@
         RegisterProvider:
         @options: Vardict with optional further information. No keys are
           defined.
-        @handler: Unique bus name of the handler. The provider accepts calls
+        @handler: Unique bus name of the portal. The provider accepts calls
           only from this name.
 
-        Registers the caller as a provider. Fails with
-        ``org.freedesktop.portal.Error.NotAllowed`` if the caller's desktop
-        file does not implement
-        ``org.freedesktop.portal.experimental.AppActionsProvider1``, and with
-        ``org.freedesktop.portal.Error.Failed`` if another connection is
-        registered for the same app ID.
+        Registers the caller as a provider. A new registration from the same
+        connection replaces the old one. Providers register again when the
+        owner of ``org.freedesktop.portal.Desktop`` changes.
+
+        Fails with ``org.freedesktop.portal.Error.NotAllowed`` if the caller's
+        desktop file does not implement
+        ``org.freedesktop.portal.experimental.AppActionsProvider1``, or if the
+        caller is unsandboxed and the app ID belongs to an installed sandboxed
+        application, and with ``org.freedesktop.portal.Error.Failed`` if
+        another connection is registered for the same app ID.
     -->
     <method name="RegisterProvider">
       <arg type="a{sv}" name="options" direction="in"/>
@@ -211,23 +220,6 @@
         Tells the portal that the caller's action list changed. Providers only.
     -->
     <method name="NotifyActionsChanged"/>
-
-    <!--
-        ReportProgress:
-        @call_id: The call.
-        @progress: Progress so far.
-        @total: Total, or 0 if unknown.
-        @message: Status message, or an empty string.
-
-        Reports progress for a call. Providers only. Calls the provider does
-        not own are ignored.
-    -->
-    <method name="ReportProgress">
-      <arg type="s" name="call_id" direction="in"/>
-      <arg type="d" name="progress" direction="in"/>
-      <arg type="d" name="total" direction="in"/>
-      <arg type="s" name="message" direction="in"/>
-    </method>
 
     <!--
         CompleteCall:
@@ -255,22 +247,6 @@
     </method>
 
     <!--
-        Progress:
-        @handle: Request handle of the call.
-        @progress: Progress so far.
-        @total: Total, or 0 if unknown.
-        @message: Status message, or an empty string.
-
-        Progress of one of the client's calls.
-    -->
-    <signal name="Progress">
-      <arg type="o" name="handle"/>
-      <arg type="d" name="progress"/>
-      <arg type="d" name="total"/>
-      <arg type="s" name="message"/>
-    </signal>
-
-    <!--
         ActionsChanged:
         @app_id: App ID of the provider.
 
@@ -292,14 +268,6 @@
       <arg type="s" name="app_id"/>
       <arg type="b" name="connected"/>
     </signal>
-
-    <!--
-        ReregisterProviders:
-
-        Broadcast when the handler restarts. Providers call
-        ``RegisterProvider`` again. Carries no data.
-    -->
-    <signal name="ReregisterProviders"/>
 
     <property name="version" type="u" access="read"/>
   </interface>

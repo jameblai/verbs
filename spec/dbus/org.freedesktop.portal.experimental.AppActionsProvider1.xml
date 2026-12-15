@@ -10,7 +10,7 @@
       Exported on the application's ``org.freedesktop.Application`` object
       path, for example ``/org/example/Mail`` for ``org.example.Mail``.
 
-      Every method call and property read must be rejected with
+      Every method call and property read MUST be rejected with
       ``org.freedesktop.portal.Error.NotAllowed`` unless it comes from the
       unique bus name that ``RegisterProvider`` returned.
 
@@ -38,13 +38,12 @@
         Invoke:
         @call_id: Identifier of the call.
         @action: Name of the action.
-        @arguments: JSON object with the arguments. The provider must
+        @arguments: JSON object with the arguments. The provider MUST
           validate it against the action's ``inputSchema``.
         @context: Vardict with information about the call.
 
         Starts a call and returns once it has started. The provider reports
-        progress with ``ReportProgress`` and the outcome with ``CompleteCall``
-        on the portal.
+        the outcome with ``CompleteCall`` on the portal.
 
         Keys in the @context vardict:
 

@@ -51,12 +51,36 @@ so nothing in the design is specific to AI.
   portal still gives one consistent consent model, but cannot stop a
   malicious program.
 
-## Why a separate handler
+## Why the portal tracks providers itself
 
-The experimental Credential portal forwards its work to a handler service.
-AppActions does the same, so the portal process only identifies callers,
-stores connections and asks for prompts, while JSON handling, the provider
-registry and calls into applications stay outside it.
+An earlier draft moved the provider registry and call forwarding into a
+separate handler service, as the experimental Credential portal does. That
+did not keep JSON out of the portal, which has to read action levels and
+build prompts anyway, and Credential's handler exists because an established
+project maintains it. AppActions has no such project, so the portal does the
+work itself and there is one interface fewer.
+
+## Why "verified" means confined
+
+A sandbox proves which application is calling, but some sandboxed
+applications have permissions that let them act outside the sandbox, such as
+access to the whole session bus or to the user's home directory. Prompts and
+connections only protect the user against applications that cannot do that,
+so AppActions uses a single label: an app ID is verified only if it comes
+from a sandbox that actually confines the application. Snaps cannot currently
+show how they are confined, so they are unverified for now. Separating
+identity from confinement is left for later.
+
+## Why prompts are refused during remote desktop sessions
+
+Other portals let a RemoteDesktop session operate their dialogs, because
+remote desktop exists so a person can control the computer from elsewhere.
+AI agents that operate a computer often hold such a session themselves, and
+could then approve their own `always` prompts, which is exactly what those
+prompts exist to prevent. The rule is a SHOULD, so that implementations can
+allow legitimate cases such as remote support. A cleaner solution, where the
+compositor ignores only the requesting client's own emulated input on the
+prompt, needs work in compositors and is left for later.
 
 ## Why a dedicated prompt backend
 
@@ -80,6 +104,14 @@ depends on state only the application knows:
 
 The cost is that only running providers can be listed or called. Starting
 providers on demand is future work.
+
+## Why connections remember the provider's verification
+
+Connections are stored by app ID. Without more, an unsandboxed program could
+register under a sandboxed provider's app ID while the real provider is not
+running, and receive calls the user approved for the real one. The portal
+refuses such registrations, and a connection approved for a verified provider
+does not carry over to an unverified one.
 
 ## Why JSON in D-Bus strings
 
@@ -118,5 +150,8 @@ through a chooser, as the FileChooser portal does for files.
 The action format is derived from the MCP tool definition at revision
 2025-11-25 and is defined by the specification itself, so later MCP changes do
 not affect it. An MCP server can act as an AppActions client and expose
-connected providers' actions as MCP tools. Because it usually runs as a child
-of the MCP client, it inherits the MCP client's identity.
+connected providers' actions as MCP tools. If the MCP client was started
+from the desktop, the bridge runs in its sandbox or systemd scope and shares
+its identity and connections. If the MCP client registered its app ID through
+the Registry instead, the bridge does not inherit it and has to register its
+own.

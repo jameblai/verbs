@@ -20,7 +20,7 @@ Planned:
 
 | Path | Contents |
 | --- | --- |
-| `broker/` | Prototype daemon, in Rust. Implements the AppActions handler service and a simple prompt backend, plus a stand-in for the portal frontend on the bus name `nz.blair.Verbs` until it exists in xdg-desktop-portal |
+| `broker/` | Prototype daemon, in Rust. Stand-in for the AppActions portal on the bus name `nz.blair.Verbs` until it exists in xdg-desktop-portal, plus a simple prompt backend |
 | `packages/verbs/` | TypeScript library for providers |
 | `packages/mcp-bridge/` | MCP server that exposes AppActions to MCP clients such as Claude Desktop. Will hold the MCP mapping |
 | `examples/electron-demo/` | Electron demo application that exposes actions |

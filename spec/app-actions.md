@@ -34,14 +34,15 @@ The reasons behind the design are in [rationale.md](rationale.md).
 
 The key words "MUST", "MUST NOT", "SHOULD", "SHOULD NOT" and "MAY" are to be
 interpreted as described in [RFC 2119] and [RFC 8174] when, and only when,
-they appear in all capitals.
+they appear in all capitals. These rules apply to this document and to the
+documentation in the interface files (Section 11).
 
 Each requirement names the component it applies to. A SHOULD on data that one
 component produces is a recommendation to that component only: components that
 receive the data MUST NOT reject it because it does not follow the
 recommendation.
 
-Lengths are counted in Unicode code points.
+Lengths are counted in Unicode code points unless given in bytes.
 
 | Term | Meaning |
 | --- | --- |
@@ -49,7 +50,7 @@ Lengths are counted in Unicode code points.
 | Provider | An application that exposes actions. |
 | Client | A program that calls actions, such as an AI assistant. |
 | App ID | An application's identifier as xdg-desktop-portal determines it, for example `org.example.Mail`. |
-| Verified | An app ID that comes from a sandbox, so the application cannot choose it (Section 3). |
+| Verified | An app ID that comes from a sandbox that confines the application (Section 3). |
 | Connection | The user's permission for one client to use one provider's actions. |
 
 [RFC 2119]: https://www.rfc-editor.org/rfc/rfc2119
@@ -59,29 +60,23 @@ Lengths are counted in Unicode code points.
 
 ```mermaid
 flowchart TD
-    start["Client calls Invoke"] --> grant{"Connected to this app?"}
-    grant -- No --> notConnected["Error: NotAllowed"]
-    grant -- Yes --> level{"Confirmation level?"}
-    level -- "none or prompt" --> running{"App running?"}
-    level -- always --> prompt["Prompt asks the user to allow or deny"]
-    prompt -- Allow --> running
-    prompt -- "Deny, or cannot be shown" --> denied["Call ends. The app never hears about it."]
-    running -- Yes --> run["App runs the action, reports progress and the result"]
+    start["Client calls Invoke"] --> grant{"Connected, and action approved?"}
+    grant -- No --> notAllowed["Error: NotAllowed"]
+    grant -- Yes --> running{"App running?"}
     running -- No --> notRunning["Call ends: not_running"]
+    running -- Yes --> level{"Confirmation level?"}
+    level -- "none or prompt" --> run["App runs the action and returns the result"]
+    level -- always --> prompt["Prompt asks the user to allow or deny"]
+    prompt -- Allow --> run
+    prompt -- "Deny, or cannot be shown" --> denied["Call ends. The app never hears about it."]
 ```
 
 - **Clients** call the portal interface
   `org.freedesktop.portal.experimental.AppActions1`.
-- **The portal**, in xdg-desktop-portal, identifies callers, keeps
-  connections in the permission store, asks the prompt backend for prompts,
-  and forwards everything else to the handler.
-- **The handler** is a separate service that keeps track of registered
-  providers and their action lists and forwards calls to providers. It exports
-  `org.freedesktop.handler.portal.experimental.AppActions` at
-  `/org/freedesktop/portal/desktop`, on a bus name chosen by the
-  implementation, in the same way as the experimental Credential portal's
-  handler. It keeps JSON handling and calls into applications out of the
-  portal process.
+- **The portal**, in xdg-desktop-portal, identifies callers, keeps track of
+  registered providers and their actions, stores connections in the
+  permission store, asks the prompt backend for prompts, and forwards calls to
+  providers.
 - **The prompt backend**, part of the desktop environment, draws the provider
   chooser, connection prompts and call prompts. It implements
   `org.freedesktop.impl.portal.experimental.AppActions`. As for every
@@ -90,7 +85,7 @@ flowchart TD
 - **Providers** register with the portal and export
   `org.freedesktop.portal.experimental.AppActionsProvider1`.
 
-Providers call the portal, which Flatpak allows by default. The handler calls
+Providers call the portal, which Flatpak allows by default. The portal calls
 providers directly, which the Flatpak D-Bus proxy lets through as incoming
 calls. Clients and providers never talk to each other.
 
@@ -102,14 +97,23 @@ Action definitions, call arguments and call results are carried as JSON
 ## 3. Identity
 
 The portal identifies clients and providers as every xdg-desktop-portal
-interface does.
+interface does, and classifies each app ID as verified or unverified.
 
-- **Verified:** the app ID of a Flatpak or Snap application, read from its
-  sandbox metadata. The portal MUST treat Flatpak applications with access to
-  the X11 socket as unverified, because they can inject input.
-- **Unverified:** the app ID of an unsandboxed application, taken from its
-  systemd scope or from `org.freedesktop.host.portal.Registry`. Any
-  unsandboxed program can choose either.
+An app ID is **verified** if the application runs in a Flatpak or Linyaps
+sandbox, whose metadata the application cannot change, and that metadata
+grants none of these permissions, which let an application act outside the
+sandbox:
+
+- access to the whole session or system bus;
+- talking to `org.freedesktop.Flatpak` or
+  `org.freedesktop.impl.portal.PermissionStore`;
+- access to the `home` or `host` filesystems;
+- access to all devices.
+
+Every other app ID is **unverified**. This includes Snap applications, because
+the portal cannot currently learn how a Snap is confined, and unsandboxed
+applications, whose app ID comes from their systemd scope or from
+`org.freedesktop.host.portal.Registry` and can be chosen freely.
 
 The portal MUST reject every method from a caller with an empty app ID with
 `org.freedesktop.portal.Error.NotAllowed`. A program started from a terminal,
@@ -128,12 +132,14 @@ when either app ID is unverified.
 
 ### 3.1 Entitlements
 
-- Clients need the entitlement
-  `org.freedesktop.portal.experimental.AppActions1`.
-- Providers need the entitlement
-  `org.freedesktop.portal.experimental.AppActions1.Provider`.
+| Entitlement | Needed by | Minimum version |
+| --- | --- | --- |
+| `org.freedesktop.portal.experimental.AppActions1` | Clients | 1 |
+| `org.freedesktop.portal.experimental.AppActions1.Provider` | Providers | 0 |
 
-Unsandboxed applications have every entitlement, as for every portal.
+The provider entitlement has minimum version 0, so every sandboxed provider
+must declare it explicitly. Unsandboxed applications have every entitlement,
+as for every portal.
 
 ## 4. Providers
 
@@ -153,36 +159,37 @@ and `-` by `_`, prefixed with `/`. For example, `org.example.Mail` uses
 ### 4.2 Registering
 
 When it starts, a provider calls `RegisterProvider` on the portal. The portal
-forwards the registration to the handler together with the provider's unique
-bus name, app ID and whether it is verified. The handler MUST reject the
-registration if the provider's desktop file lacks the `Implements` entry, or
-if another connection that is still on the bus is registered for the same app
-ID. A new registration from the same connection replaces the old one.
-`RegisterProvider` returns the handler's unique bus name.
+MUST reject the registration:
+
+- if the provider's desktop file lacks the `Implements` entry;
+- if another connection that is still on the bus is registered for the same
+  app ID;
+- if the caller is unsandboxed and the app ID belongs to an installed
+  sandboxed application.
+
+A new registration from the same connection replaces the old one.
+`RegisterProvider` returns the portal's unique bus name.
 
 From then on:
 
-- the handler MUST call the provider only on its registered connection;
+- the portal MUST call the provider only on its registered connection;
 - the provider MUST reject every call to the provider interface that does not
   come from the unique name `RegisterProvider` returned, with
   `org.freedesktop.portal.Error.NotAllowed`. This works inside Flatpak, where
   the D-Bus proxy hides well-known names;
-- the portal MUST accept provider methods only from registered providers, and
-  MUST pass the provider's app ID to the handler with them.
+- the portal MUST accept provider methods only from registered providers.
 
 A registration ends when the provider's connection closes. Providers MUST
-register again when the owner of `org.freedesktop.portal.Desktop` changes, or
-when the portal emits `ReregisterProviders`, which it does when the handler
-restarts.
+register again when the owner of `org.freedesktop.portal.Desktop` changes.
 
 ### 4.3 Action lists
 
-The handler fetches a provider's actions with `ListActions` when it registers,
+The portal fetches a provider's actions with `ListActions` when it registers,
 and again whenever the provider calls `NotifyActionsChanged`. Providers decide
 at runtime which actions to list, for example depending on the user's account
 or enabled features.
 
-The handler only knows the actions of providers that are running. A client
+The portal only knows the actions of providers that are running. A client
 that calls an action of a provider that is not running gets the reason
 `not_running`, and SHOULD ask the user to open the application.
 
@@ -207,8 +214,10 @@ later MCP revisions do not change it. The schema is
 
 Providers SHOULD give every action a `title` and a `description`, and every
 argument a `description`, written to make sense to both clients and users.
-Providers SHOULD return `title` and `description` in the language given by the
-`locale` option, falling back to English.
+Where a name is shown to the user, the `title` is used, then
+`annotations.title`, then `name`. Providers SHOULD return `title` and
+`description` in the language given by the `locale` option, falling back to
+English.
 
 Schemas use JSON Schema 2020-12 unless they name another dialect with
 `$schema`. Providers MUST NOT use `$ref` to anything outside the schema.
@@ -238,16 +247,18 @@ Example:
 ### 5.2 Names
 
 As in MCP, a provider SHOULD use names of 1 to 128 characters containing only
-ASCII letters, digits, `_`, `-` and `.`. A provider MUST NOT use an empty name
-or give two actions the same name. The handler MUST drop actions that break
-these two rules, and MUST NOT drop actions for any other naming reason.
+ASCII letters, digits, `_`, `-` and `.`. A provider MUST NOT use an empty name,
+a name longer than 1024 bytes in UTF-8, a name containing U+0000, or the same
+name for two actions. The portal MUST drop actions that break these rules,
+and MUST NOT drop actions for any other naming reason.
 
 ### 5.3 Differences from MCP
 
 - `confirmation` is added.
 - `title` and `description` may be localized.
-- MCP's `icons`, `execution` and `_meta` fields MAY appear and are passed to
-  clients unchanged.
+- MCP's `icons` and `_meta` fields MAY appear and are passed to clients
+  unchanged. Clients MUST ignore `execution`, because AppActions has no
+  equivalent of MCP tasks.
 - Only MCP tools have an equivalent. Resources, prompts, sampling and
   elicitation do not.
 
@@ -300,14 +311,22 @@ Desktop environments MAY ask the user to authenticate before connecting.
 ### 6.2 What is stored
 
 The portal stores connections in the permission store table `app-actions`.
-The entry ID is the provider's app ID, the app is the client's app ID, and the
-permissions are one string per approved action, `LEVEL:NAME`, for example
-`always:send_email`. Each client is set with its own `SetPermission` call, so
-concurrent connections do not overwrite each other.
+The entry ID is the provider's app ID, the app is the client's app ID, and
+the permissions are:
 
-When the provider's actions change, the portal compares them with what the
-client approved:
+- one string per approved action, `LEVEL:NAME`, for example
+  `always:send_email`. The level ends at the first `:`;
+- the string `verified` if the provider's app ID was verified when the user
+  approved the connection.
 
+Each client is set with its own `SetPermission` call, so concurrent
+connections do not overwrite each other.
+
+The portal compares the registered provider with what the client approved:
+
+- if the connection records `verified` and the registered provider is
+  unverified, the client sees none of its actions until the user approves the
+  connection again;
 - new actions, and actions whose level became less strict, are hidden from
   the client until the user approves them by connecting again;
 - removed actions and stricter levels take effect immediately.
@@ -328,8 +347,9 @@ desktop environment provides. The portal MUST watch the permission store's
 `ListApps` lists providers. For sandboxed clients it MUST include only
 providers the client is connected to; sandboxed clients use the chooser to
 connect to others. Unsandboxed clients, which can read desktop files anyway,
-get every running provider. Whether a provider is running is only reported to
-connected clients.
+get every running provider, and so also learn which providers are running.
+Sandboxed clients only learn whether a provider is running if they are
+connected to it.
 
 ## 7. Confirmation
 
@@ -395,8 +415,8 @@ The prompt backend MUST:
 - let the user scroll through long content rather than cutting it off;
 - draw call prompts as system-modal dialogs owned by the desktop shell, not
   attached to the client's window;
-- show call prompts even when the client is not focused. It MAY first show a
-  notification that opens the prompt;
+- not refuse a call prompt because the client is not focused. It MAY instead
+  show a notification and open the prompt when the user activates it;
 - not block assistive technologies the user relies on, such as screen readers
   and switch access.
 
@@ -425,8 +445,8 @@ because what they return may leave the device.
 
 For an `always` action, the call prompt shows, as separate parts:
 
-1. the client, the provider and the action's title, such as "Allow Claude to
-   send an email with Mail?";
+1. the client, the provider and the action's name (Section 5.1), such as
+   "Allow Claude to send an email with Mail?";
 2. the action's description;
 3. the arguments, as names and values;
 4. the client's reason, if any, labelled as the client's claim.
@@ -437,10 +457,12 @@ allows the call.
 ### 8.3 When a prompt cannot be shown
 
 If a prompt cannot be shown, or the user denies it, nothing is granted and the
-provider never sees the call. The portal MUST NOT show connection or call
-prompts to a client with an active RemoteDesktop or InputCapture session,
-because the client could answer them itself; such requests end with reason
-`prompt_unavailable`.
+provider never sees the call.
+
+The portal SHOULD NOT show connection or call prompts to a client that holds
+an active RemoteDesktop session, because the client could answer them itself,
+and SHOULD close an open prompt if the client starts such a session. Such
+requests end with reason `prompt_unavailable`.
 
 The portal MUST show at most one call prompt per client at a time, and MUST
 queue that client's further `always` calls until the prompt is answered.
@@ -450,14 +472,13 @@ queue that client's further `always` calls until the prompt is answered.
 ### 9.1 Invoking
 
 Calls use the portal `Request` pattern. `Invoke` returns a request handle at
-once. The portal MAY emit `Progress` for it, then emits one `Response` and
-removes the handle. The handle path is
-`/org/freedesktop/portal/desktop/request/SENDER/TOKEN`, so the client can
-subscribe before calling. The portal MUST send `Progress` and `Response` only
-to the calling client.
+once, and the portal later emits one `Response` and removes the handle. The
+handle path is `/org/freedesktop/portal/desktop/request/SENDER/TOKEN`, so the
+client can subscribe before calling. The portal MUST send `Response` only to
+the calling client.
 
-The portal chooses a `call_id` for each call that is forwarded to the
-provider. It MUST be unpredictable and MUST NOT be reused while the call runs.
+The portal chooses a `call_id` for each call it forwards to the provider. It
+MUST be unpredictable and MUST NOT be reused while the call runs.
 
 The provider receives a context with `caller_app_id`, `caller_verified`,
 `confirmed` (whether the user allowed an `always` prompt), `locale` and,
@@ -472,38 +493,35 @@ logging, not for security decisions.
 | 1 | The user denied the request. | |
 | 2 | Anything else. | `failed`, `not_running` or `prompt_unavailable` |
 
-| `reason` | `RequestConnection` | `Invoke` |
-| --- | --- | --- |
-| `failed` | Yes | Yes |
-| `not_running` | Yes | Yes |
-| `prompt_unavailable` | Yes | Yes, for `always` actions |
+The same reasons apply to `RequestConnection` and `Invoke`. A `Response` MAY
+include `error_message` (s), a human-readable explanation.
 
-A `Response` MAY include `error_message` (s), a human-readable explanation.
+`Invoke` fails with `org.freedesktop.portal.Error.NotAllowed` both for actions
+the client has not approved and for actions that do not exist, so that clients
+cannot probe for actions.
 
 ### 9.3 Lifecycle
 
 - **Cancelling.** The client calls `Close` on the request handle. No
-  `Response` follows. A waiting prompt is closed. A running call is cancelled
-  through the provider's `Cancel` method; the provider MAY finish it anyway.
-- **The client goes away.** Waiting prompts are closed. Running calls finish
-  and their results are discarded.
+  `Response` follows. A waiting or queued prompt is discarded. A running call
+  is cancelled through the provider's `Cancel` method; the provider MAY finish
+  it anyway.
+- **The client goes away.** Its waiting and queued prompts are discarded.
+  Running calls finish and their results are discarded.
 - **The provider goes away.** Its running calls end with reason `failed`.
-- **Ownership.** The handler MUST accept `ReportProgress` and `CompleteCall`
-  only from the provider a call was forwarded to.
-- **Silence.** Providers SHOULD report progress at least once a minute during
-  long calls. The handler MAY end a call with reason `failed` after 10 minutes
-  without progress.
+- **Ownership.** The portal MUST accept `CompleteCall` only from the provider
+  a call was forwarded to.
 
 ### 9.4 Validation
 
-The portal and handler MUST check that arguments are a JSON object within the
-limits in Section 10, and MUST NOT validate them against `inputSchema`.
-Providers MUST validate arguments themselves.
+The portal MUST check that arguments are a JSON object within the limits in
+Section 10, and MUST NOT validate them against `inputSchema`. Providers MUST
+validate arguments themselves.
 
 ## 10. Limits
 
-The portal and handler MUST reject anything larger with
-`org.freedesktop.portal.Error.InvalidArgument`.
+The portal MUST reject anything larger with
+`org.freedesktop.portal.Error.InvalidArgument`:
 
 | Item | Limit |
 | --- | --- |
@@ -511,7 +529,9 @@ The portal and handler MUST reject anything larger with
 | Call result | 1 MiB of JSON |
 | A provider's action list | 4 MiB of JSON |
 | `reason` | 256 characters |
-| Queued `always` calls per client | 8 |
+
+The portal MUST reject an `always` call with `org.freedesktop.portal.Error.Failed`
+when the client already has 8 calls waiting for a prompt.
 
 ## 11. Interfaces
 
@@ -520,23 +540,21 @@ The interfaces are defined, with their options and errors, in:
 | Interface | Implemented by | File |
 | --- | --- | --- |
 | `org.freedesktop.portal.experimental.AppActions1` | xdg-desktop-portal | [dbus/org.freedesktop.portal.experimental.AppActions1.xml](dbus/org.freedesktop.portal.experimental.AppActions1.xml) |
-| `org.freedesktop.handler.portal.experimental.AppActions` | The handler | [dbus/org.freedesktop.handler.portal.experimental.AppActions.xml](dbus/org.freedesktop.handler.portal.experimental.AppActions.xml) |
 | `org.freedesktop.impl.portal.experimental.AppActions` | Desktop environments | [dbus/org.freedesktop.impl.portal.experimental.AppActions.xml](dbus/org.freedesktop.impl.portal.experimental.AppActions.xml) |
 | `org.freedesktop.portal.experimental.AppActionsProvider1` | Providers | [dbus/org.freedesktop.portal.experimental.AppActionsProvider1.xml](dbus/org.freedesktop.portal.experimental.AppActionsProvider1.xml) |
 
 The portal uses only the standard `org.freedesktop.portal.Error` errors.
-The handler MUST reject calls from anyone but the owner of
-`org.freedesktop.portal.Desktop`.
 
 ## 12. Security and privacy
 
-- **Sandboxed clients.** For verified clients, connections and `always`
-  prompts are enforced: such a client cannot reach a provider without the
-  user's permission, and cannot answer a prompt itself.
-- **Unsandboxed clients.** Unsandboxed programs can choose their app ID,
-  inject input and edit the permission store. For them, connections and
-  prompts guard against mistakes and manipulated clients, but are not a
-  security boundary.
+- **Verified clients.** A client with a verified app ID cannot reach a
+  provider without the user's permission, and cannot answer a prompt itself,
+  unless it holds a RemoteDesktop session that the portal does not account for
+  (Section 8.3).
+- **Unverified clients.** Unsandboxed programs, and sandboxed ones with the
+  permissions listed in Section 3, can choose or escape their app ID, inject
+  input and edit the permission store. For them, connections and prompts guard
+  against mistakes and manipulated clients, but are not a security boundary.
 - **X11.** No guarantee in this document holds on X11 sessions.
 - **Prompt injection.** A client that reads untrusted content may be
   manipulated into calling actions. Connections limit which providers it can
@@ -547,9 +565,9 @@ The handler MUST reject calls from anyone but the owner of
 - **Data leaving the device.** After one connection, a client can call `none`
   actions, such as reading mail, without further prompts, and may send what it
   reads to remote services. The connection prompt says so (Section 8.1).
-- **Logging.** The portal and handler MUST NOT log arguments or results by
-  default. The portal MAY keep a record the user can view of which client
-  called which action and when.
+- **Logging.** The portal MUST NOT log arguments or results by default. It MAY
+  keep a record the user can view of which client called which action and
+  when.
 
 ## 13. Versioning
 
@@ -560,10 +578,19 @@ options and dictionary keys they do not recognise. The feature flag is
 `XDG_DESKTOP_PORTAL_ENABLE_EXPERIMENTAL=AppActions1`. When promoted to stable,
 `experimental` and the number are dropped and the document becomes 1.0.
 
+An implementation in xdg-desktop-portal is expected to come with tests using
+its existing test suite, which runs against mock backends with pytest and
+dbusmock.
+
 ## 14. Future work
 
 - **Starting providers** that are not running, with D-Bus activation, and
   keeping action lists across sessions.
+- **Progress reporting** for long calls.
+- **Snap and other sandboxes**, once the portal can learn how they confine an
+  application, and a distinction between a verified identity and confinement.
+- **Compositor-level protection** that ignores input from the requesting
+  client's own RemoteDesktop session on prompts.
 - **Current context**, such as the open document, so a client can resolve
   "this".
 - **Typed objects** with display names, so prompts can show "Invoice March"

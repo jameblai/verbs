@@ -10,8 +10,11 @@
   "properties": {
     "name": {
       "type": "string",
-      "description": "Identifier, unique within the provider and never empty. SHOULD be 1 to 128 characters of A-Z, a-z, 0-9, _, - and ., as in MCP.",
-      "minLength": 1
+      "description": "Identifier, unique within the provider. MUST NOT be empty, longer than 1024 bytes in UTF-8, or contain U+0000. SHOULD be 1 to 128 characters of A-Z, a-z, 0-9, _, - and ., as in MCP.",
+      "minLength": 1,
+      "not": {
+        "pattern": "\u0000"
+      }
     },
     "title": {
       "type": "string",
@@ -85,7 +88,7 @@
     },
     "execution": {
       "type": "object",
-      "description": "MCP execution settings. Passed to clients unchanged."
+      "description": "MCP execution settings. Clients MUST ignore this field."
     }
   }
 }

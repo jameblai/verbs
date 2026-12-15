@@ -9,9 +9,9 @@
 
       Draws the provider chooser, connection prompts and call prompts.
 
-      All text from providers and clients must be rendered as plain text,
+      All text from providers and clients MUST be rendered as plain text,
       never markup. The provider's text, the client's text and the arguments
-      must be visibly separate, and long content must scroll rather than be
+      MUST be visibly separate, and long content MUST scroll rather than be
       cut off.
 
       Responses use the codes 0 (allowed), 1 (denied) and 2 (other).
@@ -123,8 +123,9 @@
 
         Asks whether to allow one call to an ``always`` action. There is no
         parent window: the prompt is system-modal and owned by the desktop
-        shell, so that the client cannot cover or place it, and it is shown
-        even when the client is not focused.
+        shell, so that the client cannot cover or place it. The backend MUST
+        NOT refuse it because the client is not focused; it MAY instead show a
+        notification and open the prompt when the user activates it.
 
         Supported keys in the @options vardict include:
 
@@ -133,6 +134,9 @@
         * ``provider_name`` (``s``)
         * ``provider_verified`` (``b``)
         * ``title`` (``s``)
+
+          The action's ``title``, else ``annotations.title``, else ``name``.
+
         * ``description`` (``s``)
         * ``arguments`` (``a(ss)``)
 
