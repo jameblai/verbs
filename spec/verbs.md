@@ -97,18 +97,27 @@ appear in all capitals.
 Verbs has three roles: assistants, the broker and providers. All traffic uses
 the D-Bus session bus.
 
-```
- Assistant                 Broker                      Provider
- (Claude, a script)        org.freedesktop.Verbs       (org.example.Mail)
-     |                          |                            |
-     |-- Invoke(app, verb) ---->|                            |
-     |                          |-- check connect grant      |
-     |                          |-- if "always": system      |
-     |                          |   prompt, approve or deny  |
-     |                          |                            |
-     |                          |-- Invoke(verb) ----------->|
-     |                          |<-- Progress, Completed ----|
-     |<-- Progress, Completed --|                            |
+```mermaid
+sequenceDiagram
+    participant A as Assistant
+    participant B as Broker
+    participant S as System prompt
+    participant P as Provider
+
+    A->>B: Invoke(app_id, verb, arguments)
+    B->>B: Check connect grant, validate arguments
+    B-->>A: Call handle
+    opt Verb confirmation is "always"
+        B->>S: Show prompt
+        S-->>B: User approves or denies
+    end
+    alt Allowed or approved
+        B->>P: Invoke(call_id, verb, arguments, context)
+        P-->>B: Progress, Completed
+        B-->>A: Progress, Completed(success)
+    else Denied
+        B-->>A: Completed(denied)
+    end
 ```
 
 - **Assistants** talk only to the broker, through the `org.freedesktop.Verbs1`
@@ -295,6 +304,28 @@ reason. The broker then shows a system prompt that:
 
 One request covers exactly one provider. The broker MUST NOT offer a way to
 connect an assistant to every provider at once.
+
+```mermaid
+sequenceDiagram
+    participant A as Assistant
+    participant B as Broker
+    participant S as System prompt
+
+    A->>B: RequestConnection(app_id, reason)
+    B-->>A: Call handle
+    alt Grant already exists
+        B-->>A: Completed(success)
+    else No grant
+        B->>S: "Claude wants to connect to Mail", authenticate
+        S-->>B: User approves or denies
+        alt Approved
+            B->>B: Store grant (assistant, provider)
+            B-->>A: Completed(success), ConnectionChanged
+        else Denied
+            B-->>A: Completed(denied)
+        end
+    end
+```
 
 ### 6.2 Storing and revoking grants
 
