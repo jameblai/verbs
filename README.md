@@ -12,9 +12,13 @@ Status: early exploration, nothing is stable.
 
 | Path | Contents |
 | --- | --- |
-| `spec/` | The Verbs specification |
+| `spec/` | The Verbs specification, D-Bus interfaces and verb JSON Schema |
 
 Planned:
 
-- A demo application that exposes its actions through Verbs.
-- A client that discovers and calls Verbs actions, possibly as an MCP server.
+| Path | Contents |
+| --- | --- |
+| `broker/` | Reference broker daemon, in Rust |
+| `packages/verbs/` | TypeScript library for providers |
+| `packages/mcp-bridge/` | MCP server that exposes Verbs to MCP clients such as Claude Desktop |
+| `examples/electron-demo/` | Electron demo application that exposes verbs |

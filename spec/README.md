@@ -1,11 +1,12 @@
 # Verbs specification
 
-Draft. Not written yet.
+Version 0.1 (draft).
 
-Topics to cover:
+| File | Contents |
+| --- | --- |
+| [verbs.md](verbs.md) | The specification |
+| [dbus/org.freedesktop.Verbs1.xml](dbus/org.freedesktop.Verbs1.xml) | D-Bus introspection data for the broker and call handles |
+| [dbus/org.freedesktop.Verbs1.Provider.xml](dbus/org.freedesktop.Verbs1.Provider.xml) | D-Bus introspection data for providers |
+| [schema/verb.schema.json](schema/verb.schema.json) | JSON Schema for verb definitions |
 
-- How an application declares its actions (static manifest, runtime, or both).
-- How assistants discover installed applications and their actions.
-- Transport for invoking actions, such as D-Bus.
-- Parameter and result types.
-- Permissions, user confirmation and sandboxing (Flatpak, portals).
+All D-Bus names are provisional until the specification reaches 1.0.

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Verbs 0.1 (draft): provider interface.
+  Exported by applications on their app ID bus name.
+  Object path: /org/freedesktop/Verbs1/Provider
+  Methods MUST be rejected unless the sender owns org.freedesktop.Verbs.
+  See spec/verbs.md, section 10. All names are provisional.
+-->
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node name="/org/freedesktop/Verbs1/Provider">
+
+  <interface name="org.freedesktop.Verbs1.Provider">
+
+    <!-- verbs: JSON array of verb definitions. -->
+    <method name="ListVerbs">
+      <arg type="s" name="verbs" direction="out"/>
+      <arg type="s" name="etag" direction="out"/>
+    </method>
+
+    <!-- Returns once the call has started. context keys:
+         caller_app_id (s), caller_verified (b), confirmed (b). -->
+    <method name="Invoke">
+      <arg type="s" name="call_id" direction="in"/>
+      <arg type="s" name="verb" direction="in"/>
+      <arg type="s" name="arguments" direction="in"/>
+      <arg type="a{sv}" name="context" direction="in"/>
+    </method>
+
+    <method name="Cancel">
+      <arg type="s" name="call_id" direction="in"/>
+    </method>
+
+    <!-- May be broadcast. -->
+    <signal name="VerbsChanged">
+      <arg type="s" name="etag"/>
+    </signal>
+
+    <!-- Unicast to the broker. -->
+    <signal name="Progress">
+      <arg type="s" name="call_id"/>
+      <arg type="d" name="progress"/>
+      <arg type="d" name="total"/>
+      <arg type="s" name="message"/>
+    </signal>
+
+    <!-- Unicast to the broker. status: 0 success, 2 cancelled, 3 failed. -->
+    <signal name="Completed">
+      <arg type="s" name="call_id"/>
+      <arg type="u" name="status"/>
+      <arg type="s" name="result"/>
+      <arg type="a{sv}" name="details"/>
+    </signal>
+
+    <property name="version" type="u" access="read"/>
+  </interface>
+
+</node>
