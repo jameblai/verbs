@@ -201,7 +201,7 @@ When an assistant invokes a verb of a provider that is not running:
 ### 5.1 Format
 
 A verb definition is a JSON object compatible with the MCP `Tool` object, with
-the additions and stricter rules listed in Section 5.3. The normative schema is
+the differences listed in Section 5.3. The normative schema is
 [`schema/verb.schema.json`](schema/verb.schema.json).
 
 | Field | Type | Required | Description |
@@ -209,7 +209,7 @@ the additions and stricter rules listed in Section 5.3. The normative schema is
 | `name` | string | Yes | Identifier, unique within the provider. See Section 5.2. |
 | `title` | string | No | Human-readable name for user interfaces, such as "Send email". |
 | `description` | string | No | What the verb does, written for an AI model to read. |
-| `inputSchema` | object | Yes | JSON Schema for the arguments. Its `type` MUST be `"object"`. |
+| `inputSchema` | object | Yes | JSON Schema for the arguments. MUST be a valid JSON Schema object. |
 | `outputSchema` | object | No | JSON Schema for `structuredContent` in the result. |
 | `annotations` | object | No | MCP tool annotations: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. |
 | `confirmation` | string | No | `"none"`, `"prompt"` or `"always"`. Defaults to `"prompt"`. See Section 7. |
@@ -217,6 +217,9 @@ the additions and stricter rules listed in Section 5.3. The normative schema is
 Providers SHOULD give every verb a `description`, and every property in
 `inputSchema` a `description` too. Assistants rely on descriptions to decide
 when and how to call a verb, so a verb without one is much harder to use.
+
+As in MCP, `inputSchema` and `outputSchema` use JSON Schema 2020-12 when they
+have no `$schema` field. A schema MAY name another dialect with `$schema`.
 
 Example:
 
@@ -245,8 +248,9 @@ Example:
 
 ### 5.2 Names
 
-A verb name MUST match `^[A-Za-z0-9_.-]{1,128}$`, following MCP's tool name
-rules. Names are case-sensitive and MUST be unique within a provider. Different
+Verb names follow MCP's tool name rules. A name SHOULD be between 1 and 128
+characters long and SHOULD contain only ASCII letters, digits, underscore (`_`),
+hyphen (`-`) and dot (`.`). Names are case-sensitive and MUST be unique within a provider. Different
 providers MAY use the same verb name, because a verb is always addressed
 together with its app ID.
 

@@ -11,8 +11,8 @@
   "properties": {
     "name": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.-]{1,128}$",
-      "description": "Identifier, unique within the provider."
+      "description": "Identifier, unique within the provider. SHOULD be 1 to 128 characters of A-Z, a-z, 0-9, _, - and ., as in MCP.",
+      "minLength": 1
     },
     "title": {
       "type": "string",
@@ -24,27 +24,11 @@
     },
     "inputSchema": {
       "type": "object",
-      "required": [
-        "type"
-      ],
-      "properties": {
-        "type": {
-          "const": "object"
-        }
-      },
-      "description": "JSON Schema for the call arguments."
+      "description": "JSON Schema for the call arguments. Uses JSON Schema 2020-12 unless $schema says otherwise."
     },
     "outputSchema": {
       "type": "object",
-      "required": [
-        "type"
-      ],
-      "properties": {
-        "type": {
-          "const": "object"
-        }
-      },
-      "description": "JSON Schema for structuredContent in the result."
+      "description": "JSON Schema for structuredContent in the result. Uses JSON Schema 2020-12 unless $schema says otherwise."
     },
     "annotations": {
       "type": "object",
