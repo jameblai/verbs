@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Verbs 0.1 (draft): portal interface.
+  Bus name: org.freedesktop.portal.Desktop
+  Object path: /org/freedesktop/portal/desktop
+  See spec/verbs.md, sections 8 and 9.
+
+  Calls return handles implementing the standard org.freedesktop.portal.Request
+  interface (Close method, Response signal). Response and Progress are sent
+  only to the calling client.
+-->
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node name="/org/freedesktop/portal/desktop">
+
+  <interface name="org.freedesktop.portal.experimental.Verbs1">
+
+    <!-- ===== Client methods ===== -->
+
+    <!--
+      ListApps:
+      Lists installed providers. Each entry is (app_id, info) where info has
+      name (s), connected (b) and, only when connected, running (b).
+      Errors: none.
+    -->
+    <method name="ListApps">
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="a(sa{sv})" name="apps" direction="out"/>
+    </method>
+
+    <!--
+      RequestConnection:
+      Asks the user to connect the caller to one provider.
+      Options: handle_token (s).
+      Response: 0 allowed, 1 denied, 2 other with results reason (s).
+      Errors: org.freedesktop.portal.Error.NotFound (unknown app_id),
+              org.freedesktop.portal.Error.InvalidArgument (bad handle_token).
+    -->
+    <method name="RequestConnection">
+      <arg type="s" name="parent_window" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="reason" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="o" name="handle" direction="out"/>
+    </method>
+
+    <!--
+      Disconnect:
+      Removes the caller's grant for a provider. No error if there is none.
+      Errors: none.
+    -->
+    <method name="Disconnect">
+      <arg type="s" name="app_id" direction="in"/>
+    </method>
+
+    <!--
+      ListVerbs:
+      verbs is a JSON array of verb definitions.
+      Options: locale (s).
+      Errors: org.freedesktop.portal.Error.NotFound,
+              org.freedesktop.portal.Error.NotAllowed (no grant),
+              org.freedesktop.portal.experimental.Verbs1.Error.NoVerbs.
+    -->
+    <method name="ListVerbs">
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="verbs" direction="out"/>
+      <arg type="s" name="etag" direction="out"/>
+    </method>
+
+    <!--
+      Invoke:
+      arguments is a JSON object.
+      Options: handle_token (s), reason (s), locale (s).
+      Response: 0 with result (s); 1 denied by the user; 2 with reason (s):
+      cancelled, failed, not_running or prompt_unavailable. Any response may
+      include error_message (s).
+      Errors: org.freedesktop.portal.Error.NotFound,
+              org.freedesktop.portal.Error.NotAllowed (no grant),
+              org.freedesktop.portal.Error.InvalidArgument (bad handle_token),
+              org.freedesktop.portal.experimental.Verbs1.Error.UnknownVerb,
+              org.freedesktop.portal.experimental.Verbs1.Error.InvalidArguments.
+    -->
+    <method name="Invoke">
+      <arg type="s" name="parent_window" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="verb" direction="in"/>
+      <arg type="s" name="arguments" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="o" name="handle" direction="out"/>
+    </method>
+
+    <!--
+      Cancel:
+      Asks for a call to stop. The call still ends with a Response.
+      Errors: org.freedesktop.portal.Error.NotFound (no such call).
+    -->
+    <method name="Cancel">
+      <arg type="o" name="handle" direction="in"/>
+    </method>
+
+    <!-- ===== Provider methods =====
+         All except RegisterProvider are rejected with
+         org.freedesktop.portal.Error.NotAllowed unless they come from the
+         provider's registered connection. -->
+
+    <!--
+      RegisterProvider:
+      Registers the caller as the provider for its app ID.
+      Errors: org.freedesktop.portal.Error.NotAllowed (caller has no app ID
+              or does not implement the provider interface),
+              org.freedesktop.portal.Error.Failed (another connection is
+              already registered for this app ID).
+    -->
+    <method name="RegisterProvider">
+      <arg type="a{sv}" name="options" direction="in"/>
+    </method>
+
+    <method name="NotifyVerbsChanged">
+      <arg type="s" name="etag" direction="in"/>
+    </method>
+
+    <!-- total is 0 when unknown. -->
+    <method name="ReportProgress">
+      <arg type="s" name="call_id" direction="in"/>
+      <arg type="d" name="progress" direction="in"/>
+      <arg type="d" name="total" direction="in"/>
+      <arg type="s" name="message" direction="in"/>
+    </method>
+
+    <!--
+      CompleteCall:
+      status 0: result is the JSON result. status 2: result is empty and
+      details has reason (s): cancelled or failed, and optionally
+      error_message (s).
+      Errors: org.freedesktop.portal.Error.NotAllowed,
+              org.freedesktop.portal.Error.NotFound (unknown call_id).
+    -->
+    <method name="CompleteCall">
+      <arg type="s" name="call_id" direction="in"/>
+      <arg type="u" name="status" direction="in"/>
+      <arg type="s" name="result" direction="in"/>
+      <arg type="a{sv}" name="details" direction="in"/>
+    </method>
+
+    <!-- ===== Signals, sent only to the client concerned ===== -->
+
+    <signal name="Progress">
+      <arg type="o" name="handle"/>
+      <arg type="d" name="progress"/>
+      <arg type="d" name="total"/>
+      <arg type="s" name="message"/>
+    </signal>
+
+    <signal name="VerbsChanged">
+      <arg type="s" name="app_id"/>
+      <arg type="s" name="etag"/>
+    </signal>
+
+    <signal name="ConnectionChanged">
+      <arg type="s" name="app_id"/>
+      <arg type="b" name="connected"/>
+    </signal>
+
+    <property name="version" type="u" access="read"/>
+  </interface>
+
+</node>

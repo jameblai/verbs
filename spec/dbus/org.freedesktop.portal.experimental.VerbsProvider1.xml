@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Verbs 0.1 (draft): provider interface.
+  Exported by applications on their org.freedesktop.Application object path,
+  for example /org/example/Mail for org.example.Mail.
+  See spec/verbs.md, sections 4 and 10.
+
+  Every method call and property read MUST be rejected with
+  org.freedesktop.portal.Error.NotAllowed unless it comes from the unique bus
+  name that answered the provider's RegisterProvider call.
+-->
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+
+  <interface name="org.freedesktop.portal.experimental.VerbsProvider1">
+
+    <!--
+      ListVerbs:
+      verbs is a JSON array of verb definitions.
+      Options: locale (s).
+    -->
+    <method name="ListVerbs">
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="verbs" direction="out"/>
+      <arg type="s" name="etag" direction="out"/>
+    </method>
+
+    <!--
+      Invoke:
+      Returns once the call has started. Report progress with ReportProgress
+      and the outcome with CompleteCall on the portal.
+      context has caller_app_id (s),
+      caller_verified (b), confirmed (b), locale (s) and optionally
+      activation_token (s).
+    -->
+    <method name="Invoke">
+      <arg type="s" name="call_id" direction="in"/>
+      <arg type="s" name="verb" direction="in"/>
+      <arg type="s" name="arguments" direction="in"/>
+      <arg type="a{sv}" name="context" direction="in"/>
+    </method>
+
+    <method name="Cancel">
+      <arg type="s" name="call_id" direction="in"/>
+    </method>
+
+    <!--
+      SummarizeCall:
+      One-line, human-readable summary for an "always" prompt.
+      Must not have side effects.
+      Options: locale (s).
+    -->
+    <method name="SummarizeCall">
+      <arg type="s" name="verb" direction="in"/>
+      <arg type="s" name="arguments" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="summary" direction="out"/>
+    </method>
+
+    <property name="version" type="u" access="read"/>
+  </interface>
+
+</node>
