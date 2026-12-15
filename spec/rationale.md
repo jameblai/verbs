@@ -94,8 +94,22 @@ programs running as the user can do anything the user can, so no desktop
 component treats them as a boundary.
 
 One rule remains: an unsandboxed program cannot use the app ID of an installed
-Flatpak, so that a script cannot appear as a sandboxed client or provider in a
-prompt by accident or on purpose.
+Flatpak, however that ID was derived, so that a script cannot appear as a
+sandboxed client or provider in a prompt. Any program can create a systemd
+scope named like the ones Flatpak uses, so the rule applies to every route.
+
+Verbs departs from the portal in one place: `SetName` needs no desktop file.
+The portal's Registry requires one, but unsandboxed callers are trusted
+anyway, and the requirement only makes scripts harder to write.
+
+## Why only Flatpak
+
+A broker that does not understand a sandbox sees its applications as
+unsandboxed, and would let them choose any app ID with `SetName`. Snap app IDs
+such as `snap.firefox` also do not match desktop file IDs. Version 0.1
+therefore supports only Flatpak, and gives callers in any other sandbox it
+recognises an empty app ID, so they cannot take part rather than take part
+with the wrong identity.
 
 ## Why remote desktop is out of scope
 
@@ -105,15 +119,22 @@ see which application holds such a session, so it cannot exclude that
 application's input. Protecting prompts against them needs the compositor,
 and is future work.
 
-## Why calls return a request ID
+## Why clients choose request IDs
 
 The bus never times out a waiting call, but GDBus, libdbus and many bindings
 give up after 25 seconds by default, and a call waiting for the user easily
-takes longer. Returning a request ID at once and sending the result as a
-signal to that client alone works with every library's defaults and passes
-the Flatpak D-Bus proxy without extra permissions. The bus delivers such a
-signal without a match rule, but most libraries, GDBus among them, only hand
-signals to the application if it has subscribed to them.
+takes longer. So the method replies at once and the result follows as a
+signal sent to that client alone, which works with every library's defaults
+and passes the Flatpak D-Bus proxy without extra permissions.
+
+Most libraries, GDBus and zbus among them, drop signals nobody has subscribed
+to, and do not promise to hand over a method reply before a signal that
+followed it. If the broker chose the ID, a fast result could arrive before the
+client knew what to look for. With an ID the client chose and a subscription
+made in advance, as xdg-desktop-portal does with its `handle_token`, there is
+no race. Because IDs are scoped to the client, a client can only cancel its
+own requests.
+
 Between the broker and a provider, the broker is the caller and waits without
 a timeout, so providers implement `Invoke` as an ordinary method.
 
@@ -155,14 +176,18 @@ definition would also catch changed arguments, but the provider is trusted
 anyway and can change what an action does without changing its schema, so the
 extra complexity would not buy a real guarantee.
 
-## Why sandboxed clients cannot list every provider
+## Why sandboxed clients cannot see what is running
 
-The list of applications installed says things about the user, such as which
-password manager, health or finance applications they use. A sandboxed client
-only learns about providers it is connected to, and connects to new ones
-through a chooser, as the FileChooser portal does for files. The chooser opens
-even when the client names an application, so the client cannot probe whether
-an application is installed or running.
+Clients want to show the applications they can connect to in their own
+interface, so every client can list the installed providers. Which of them are
+running is more sensitive: it changes through the day and reveals what the
+user is doing, such as joining a meeting. Flatpak already hides other
+processes from sandboxed applications, and Verbs does the same for providers a
+sandboxed client is not connected to. `RequestConnection` shows a window even
+when the named application is not running, so a sandboxed client cannot learn
+it that way either. The xdg-desktop-portal OpenURI interface makes a similar
+trade: its `SchemeSupported` method tells sandboxed applications whether an
+application for a URI scheme is installed, but not which or whether it runs.
 
 ## Relationship to MCP
 

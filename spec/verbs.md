@@ -52,7 +52,8 @@ Lengths are counted in Unicode code points unless given in bytes.
 | Client | A program that calls actions, such as an AI assistant. |
 | Broker | The user-session service that implements `nz.blair.Verbs1`. |
 | App ID | An application's identifier, for example `org.example.Mail` (Section 3). |
-| Sandboxed | Running in Flatpak, Snap or another application sandbox. |
+| Sandboxed | Running in a Flatpak sandbox (Section 3). |
+| Installed Flatpak | An application installed in the system or per-user Flatpak installation, or in an installation listed in `/etc/flatpak/installations.d`. |
 | Connection | The user's permission for one client to use one provider's actions. |
 
 [RFC 2119]: https://www.rfc-editor.org/rfc/rfc2119
@@ -97,12 +98,14 @@ xdg-desktop-portal. It gets the caller's process with
 `GetConnectionCredentials`, using `ProcessFD` where the bus provides it and
 `ProcessID` otherwise, and then:
 
-- **Flatpak.** The app ID is the `name` key in the `[Application]` group of
-  `/.flatpak-info`, read relative to the process's root directory. The Flatpak
-  D-Bus proxy runs in the application's sandbox, so this also works for
-  callers behind the proxy. The application cannot change this file.
-- **Snap and other sandboxes.** The app ID is taken from the sandbox as
-  xdg-desktop-portal does.
+- **Flatpak.** The caller is sandboxed. Its app ID is the `name` key in the
+  `[Application]` group of `/.flatpak-info`, read relative to the process's
+  root directory. Flatpak writes this file and the application cannot change
+  it. The Flatpak D-Bus proxy runs with a copy of the same file, so this also
+  works for callers behind the proxy.
+- **Other sandboxes.** If the broker recognises that the caller runs in
+  another sandbox, such as Snap or Linyaps, the caller's app ID is empty.
+  Version 0.1 supports only Flatpak.
 - **Unsandboxed applications.** The app ID comes from the systemd unit the
   process runs in, using the unit-name rules of xdg-desktop-portal
   (`shared/xdp-app-info-host.c`): a scope or slice named like
@@ -110,20 +113,27 @@ xdg-desktop-portal. It gets the caller's process with
   `app-org.example.Mail@a1b2.service`, after systemd unescaping. The app ID
   is empty unless an installed desktop file has that ID.
 
+The broker MUST NOT give an unsandboxed caller the app ID of an installed
+Flatpak, however it was derived; such a caller's app ID is empty. Any program
+can create a systemd unit with any name, including the names Flatpak uses for
+its own applications.
+
 An unsandboxed caller can call `SetName` once per D-Bus connection, before any
 other method, to choose its app ID. The broker MUST reject `SetName` from
-sandboxed callers, for app IDs without an installed desktop file, and for the
-app ID of an installed Flatpak application. A command-line program can install
-a desktop file with `NoDisplay=true` so that it does not appear in application
-menus.
+sandboxed callers, for names that are not valid D-Bus well-known names, and
+for the app ID of an installed Flatpak. No desktop file is needed.
 
 The broker MUST reject every method from a caller with an empty app ID with
-`org.freedesktop.DBus.Error.AccessDenied`, except `SetName`.
+`org.freedesktop.DBus.Error.AccessDenied`, except `SetName`. Property reads
+and the standard `org.freedesktop.DBus.Properties`, `Introspectable` and
+`Peer` interfaces are exempt from this rule and from the rule that `SetName`
+comes first.
 
 Child processes inherit an app ID only through a sandbox or a systemd unit,
 never through `SetName`. Many terminals run each command in a scope of its
 own, which gives commands an empty app ID; others pass on the terminal's app
-ID. Command-line clients SHOULD therefore call `SetName`.
+ID, so that a connection approved for the terminal applies to every program
+run in it. Command-line clients SHOULD therefore call `SetName`.
 
 The broker MAY be restarted. Clients SHOULD watch the owner of
 `nz.blair.Verbs`, treat their open requests as ended with reason `failed`
@@ -148,14 +158,13 @@ cannot be providers.
 
 ### 4.2 Finding providers
 
-The broker finds providers from installed desktop files with the `Implements`
-entry, at startup and whenever desktop files change, and watches their app IDs
-as bus names. When a name has an owner, the broker identifies the owner
-(Section 3) and ignores it:
+The broker finds installed providers from desktop files with the
+`Implements` entry, at startup and whenever desktop files change, and watches
+their app IDs as bus names. When a name has an owner, the broker identifies
+the owner (Section 3) and ignores it:
 
 - if it is sandboxed and its app ID differs from the name;
-- if it is unsandboxed and the name is the app ID of an installed Flatpak
-  application.
+- if it is unsandboxed and the name is the app ID of an installed Flatpak.
 
 Otherwise the owner is the running provider. The broker MUST send every call
 for that provider to the owner's unique bus name, and MUST identify the new
@@ -172,8 +181,10 @@ follow changes with `NameOwnerChanged`.
 The broker fetches a provider's actions with `ListActions` when the provider
 appears, and again whenever the provider calls `NotifyActionsChanged` on the
 broker. The broker MUST accept `NotifyActionsChanged` only from a running
-provider's unique name. Providers decide at runtime which actions to list,
-for example depending on the user's account or enabled features.
+provider's unique name. If `ListActions` has not replied after 25 seconds, the
+broker MAY treat the provider as having no actions until it calls
+`NotifyActionsChanged`. Providers decide at runtime which actions to list, for
+example depending on the user's account or enabled features.
 
 The broker only knows the actions of providers that are running. A client
 that calls an action of a provider that is not running gets the reason
@@ -230,13 +241,22 @@ Example:
 
 [mcp-tools]: https://modelcontextprotocol.io/specification/2025-11-25/server/tools
 
-### 5.2 Names
+### 5.2 Names and invalid definitions
 
 As in MCP, a provider SHOULD use names of 1 to 128 characters containing only
 ASCII letters, digits, `_`, `-` and `.`. A provider MUST NOT use an empty name,
 a name longer than 1024 bytes in UTF-8, a name containing U+0000, or the same
-name for two actions. The broker MUST drop actions that break these rules,
-and MUST NOT drop actions for any other naming reason.
+name for two actions.
+
+The broker handles invalid definitions as follows, and MUST NOT drop actions
+for any other reason:
+
+- entries that are not JSON objects, or whose `name` breaks the rules above,
+  are dropped;
+- entries without an `inputSchema` object whose `type` is `"object"` are
+  dropped;
+- when two entries have the same name, both are dropped;
+- an unknown `confirmation` value is treated as `"always"`.
 
 ### 5.3 Differences from MCP
 
@@ -250,10 +270,10 @@ and MUST NOT drop actions for any other naming reason.
 
 ### 5.4 Results
 
-A result has the shape of an MCP `CallToolResult`: `content` (an array of MCP
-content blocks), optional `structuredContent`, which MUST match `outputSchema`
-when one is declared, and optional `isError`, which providers set when the
-action ran but failed.
+A result is a JSON object with the shape of an MCP `CallToolResult`:
+`content` (an array of MCP content blocks), optional `structuredContent`,
+which MUST match `outputSchema` when one is declared, and optional `isError`,
+which providers set when the action ran but failed.
 
 Actions that act on an object refer to it with an opaque string ID returned by
 another action, such as `"msg:4812"`. Clients SHOULD NOT interpret these IDs.
@@ -265,31 +285,32 @@ provider's actions. A connection covers one client and one provider.
 
 ### 6.1 Connecting
 
-The client calls `RequestConnection`, optionally with a provider's app ID:
-
-- for an **unsandboxed** client with an app ID, the broker asks whether to
-  connect to that provider;
-- for a **sandboxed** client, and for any client without an app ID, the
-  broker shows a **chooser** of running providers, with the given app
-  pre-selected if it is running. The user picks one, and the same window asks
-  whether to connect. The client learns only which provider the user picked,
-  and cannot tell whether an app it named is installed or running.
+Clients usually show the providers from `ListApps` in their own interface and
+call `RequestConnection` with the app ID the user picked. The broker then
+shows a connection prompt. When the app ID is empty, the broker first shows a
+**chooser** of running providers, and the client learns only which provider
+the user picked.
 
 ```mermaid
 flowchart TD
-    start["Client calls RequestConnection"] --> exists{"Already connected to the given app, and nothing new to approve?"}
+    start["Client calls RequestConnection"] --> exists{"Already connected, and nothing new to approve?"}
     exists -- Yes --> connected["Connected, no prompt shown"]
-    exists -- No --> direct{"Unsandboxed client, and app ID given?"}
-    direct -- Yes --> prompt["Prompt lists the actions the client will get"]
-    direct -- No --> chooser["Chooser: the user picks a running app"]
-    chooser --> prompt
+    exists -- No --> id{"App ID given?"}
+    id -- No --> chooser["Chooser: the user picks a running app"]
+    chooser --> prompt["Prompt lists the actions the client will get"]
+    id -- Yes --> running{"App running?"}
+    running -- Yes --> prompt
+    running -- No --> notRunning["Ends with not_running"]
     prompt -- Allow --> store["Broker stores the connection"]
     store --> connected
     prompt -- "Deny, or cannot be shown" --> denied["Not connected"]
 ```
 
-When an unsandboxed client names a provider that is not running, the request
-ends with reason `not_running`.
+When a sandboxed client names a provider that is not running, the broker MUST
+still show a window, asking the user to open the application first, and end
+the request with reason `not_running` only once the user closes it. A
+sandboxed client therefore cannot use `RequestConnection` to learn whether an
+application is running. For unsandboxed clients the request MAY end at once.
 
 The broker MUST NOT allow a client more than one `RequestConnection` waiting
 at a time. Denials are not stored.
@@ -320,9 +341,11 @@ apply revocations immediately, sending `ConnectionChanged` to the client.
 
 ### 6.4 Listing
 
-`ListApps` lists running providers. For sandboxed clients it MUST include
-only providers the client is connected to. Unsandboxed clients, which can
-read desktop files anyway, get every running provider.
+`ListApps` lists every installed provider, with its name, icon, whether the
+client is connected to it, and whether new actions are waiting for the user's
+approval. It includes whether a provider is running for every provider when
+the client is unsandboxed, and only for providers the client is connected to
+when the client is sandboxed.
 
 ## 7. Confirmation
 
@@ -401,7 +424,8 @@ windows, in the language of the user's session. It MUST:
 - not block assistive technologies the user relies on, such as screen readers
   and switch access.
 
-Prompts MUST name the client and the provider.
+Prompts MUST name the client and the provider, using the name from the
+application's desktop file where there is one and the app ID otherwise.
 
 ### 8.1 Connection prompt
 
@@ -445,30 +469,33 @@ The broker MUST show at most one call prompt per client at a time, and MUST
 queue that client's further `always` calls until the prompt is answered.
 
 If a prompt cannot be shown, or the user denies it, nothing is granted and the
-provider never sees the call.
+provider never sees the call. If the provider leaves the bus while a call
+prompt for it is shown or queued, the prompt is closed and the call ends with
+reason `failed`.
 
 ## 9. Calls
 
 ### 9.1 Requests
 
 `RequestConnection` and `Invoke` can wait for the user or for a long action,
-longer than the 25-second default timeout of many D-Bus libraries. They
-therefore return a request ID at once, and the broker later sends exactly one
-`Finished` signal for it:
+longer than the 25-second default timeout of many D-Bus libraries. The client
+therefore passes a request ID of its own choosing, the method replies at once,
+and the broker later sends exactly one `Finished` signal for that request ID:
 
+- request IDs are scoped to the client. The broker MUST reject a request ID
+  the client already uses for an open request with
+  `org.freedesktop.DBus.Error.InvalidArgs`;
+- clients MUST subscribe to `Finished` before their first request, because
+  most D-Bus libraries drop signals nobody has subscribed to;
 - the broker MUST send `Finished`, `ActionsChanged` and `ConnectionChanged`
   only to the client concerned, never as broadcasts;
-- the broker MUST reply to the method before sending `Finished`. D-Bus
-  delivers one connection's messages in order, so the client always knows the
-  request ID before its result arrives;
-- request IDs MUST be unpredictable, and MUST NOT be reused while the request
-  is open;
 - clients MUST ignore these signals unless they come from the current unique
   owner of `nz.blair.Verbs`, because other programs can send signals too.
 
-`Cancel` ends a request at once with reason `cancelled`. A waiting or queued
-prompt is closed. A call already forwarded to the provider keeps running, and
-its result is discarded.
+`Cancel` ends one of the client's own open requests at once with reason
+`cancelled`, and does nothing for a request ID with no open request. A waiting
+or queued prompt is closed. A call already forwarded to the provider keeps
+running, and its result is discarded.
 
 ### 9.2 Outcomes
 
@@ -488,8 +515,9 @@ cannot probe for actions.
 
 The broker MUST parse the arguments and reject them with
 `org.freedesktop.DBus.Error.InvalidArgs` unless they are a JSON object within
-the limits in Section 10, with no duplicate keys at any level and no unpaired
-surrogate escapes. It MUST forward its own serialization of what it parsed,
+the limits in Section 10, with no duplicate keys at any level, no unpaired
+surrogate escapes and no nesting deeper than 64 levels. It MUST forward its
+own serialization of what it parsed, keeping every number exactly as written,
 so that the provider receives exactly what the prompt showed.
 
 The broker MUST NOT validate arguments against `inputSchema`. Providers MUST
@@ -499,9 +527,10 @@ validate arguments themselves.
 
 For each call it forwards, the broker calls the provider's `Invoke` with a
 new call ID, waits without a timeout for its reply, and sends the result to
-the client. The provider receives a context with `caller_app_id` and, if the
-client passed one, `activation_token`. The caller's app ID is for display and
-logging; providers rely on the broker for access control.
+the client. A result that is not a JSON object ends the call with reason
+`failed`. The provider receives a context with `caller_app_id` and, if the
+client passed one to `Invoke`, `activation_token`. The caller's app ID is for
+display and logging; providers rely on the broker for access control.
 
 ### 9.5 Lifecycle
 
@@ -534,16 +563,18 @@ Both use only standard `org.freedesktop.DBus.Error` errors.
 ## 12. Security and privacy
 
 - **Sandboxed clients.** A sandboxed client cannot reach a provider without
-  the user's permission, and cannot learn which applications are installed or
-  running beyond those it is connected to. Whether it can answer prompts
-  itself depends on the compositor: most Wayland compositors do not let
-  ordinary applications send input to other applications' windows, and
-  Flatpak blocks sandboxed applications from using accessibility interfaces
-  to act on other applications.
+  the user's permission. Whether it can answer prompts itself depends on the
+  compositor: most Wayland compositors do not let ordinary applications send
+  input to other applications' windows, though on wlroots-based compositors
+  this depends on whether they restrict input-emulation protocols for
+  sandboxed clients. Flatpak blocks sandboxed applications from using
+  accessibility interfaces to act on other applications.
 - **Sandbox escapes.** Some sandboxed applications hold permissions that let
   them act outside the sandbox, such as access to the whole session bus, the
-  home directory, X11 or input devices. The broker does not evaluate these
-  permissions. Such an application is as capable as an unsandboxed one.
+  home directory, X11 or input devices. A Flatpak allowed to own the name
+  `nz.blair.Verbs` can pose as the broker while it is not running and call
+  providers directly. The broker does not evaluate these permissions. Such an
+  application is as capable as an unsandboxed one.
 - **Unsandboxed programs** can choose their app ID, send input to other
   windows and edit the broker's storage. As everywhere on the Linux desktop,
   they are trusted. For them, connections and prompts guard against mistakes
@@ -560,9 +591,13 @@ Both use only standard `org.freedesktop.DBus.Error` errors.
 - **Prompt injection.** A client that reads untrusted content may be
   manipulated into calling actions. Connections limit which providers it can
   reach, and call prompts show the real arguments and label the client's
-  reason as its own claim.
+  reason as its own claim. This defence is weak while arguments are opaque
+  IDs: "forward `msg:4812`" does not tell the user which message.
 - **Providers are trusted** to classify their actions correctly and to do
   what their descriptions say.
+- **What clients can learn.** Every client can learn which installed
+  applications are Verbs providers. Sandboxed clients cannot learn which of
+  them are running, except for providers they are connected to.
 - **Data leaving the device.** After one connection, a client can call `none`
   actions, such as reading mail, without further prompts, and may send what it
   reads to remote services. The connection prompt says so (Section 8.1).
@@ -581,6 +616,7 @@ the interfaces are declared stable, this document becomes 1.0.
 
 - **Starting providers** that are not running, with D-Bus activation, and
   keeping action lists across sessions.
+- **Snap, Linyaps and other sandboxes.**
 - **Progress reporting and cancellation** for long calls.
 - **Compositor-level protection** for prompts, including against remote
   desktop sessions.

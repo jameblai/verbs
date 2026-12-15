@@ -41,7 +41,8 @@
         @arguments: JSON object with the arguments. The provider MUST
           validate it against the action's ``inputSchema``.
         @context: Vardict with information about the call.
-        @result: JSON result, in the shape of an MCP ``CallToolResult``.
+        @result: JSON object in the shape of an MCP ``CallToolResult``.
+          Anything else ends the call with reason ``failed``.
           A result larger than 1 MiB ends the call with reason ``failed``.
 
         Runs an action and replies when it is done. The broker waits

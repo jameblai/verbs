@@ -17,10 +17,14 @@
 
       The broker MUST reject every method except ``SetName`` from a caller
       with an empty app ID with ``org.freedesktop.DBus.Error.AccessDenied``.
+      Property reads and the standard ``org.freedesktop.DBus.Properties``,
+      ``Introspectable`` and ``Peer`` interfaces are exempt.
 
-      ``RequestConnection`` and ``Invoke`` return a request ID. The broker
-      replies to the method first and later sends exactly one ``Finished``
-      signal for that request ID, to the calling client only.
+      ``RequestConnection`` and ``Invoke`` take a request ID chosen by the
+      client, unique among its open requests, and reply at once. The broker
+      later sends exactly one ``Finished`` signal for that request ID, to the
+      calling client only. Clients MUST subscribe to ``Finished`` before
+      their first request.
 
       This documentation describes version 1 of this interface.
   -->
@@ -35,11 +39,13 @@
         processes do not inherit it. If the broker restarts, the client calls
         it again.
 
+        No desktop file is needed. Prompts show the desktop file's name if
+        there is one, and the app ID otherwise.
+
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the caller
         is sandboxed or has already called a method, and with
-        ``org.freedesktop.DBus.Error.InvalidArgs`` if no installed desktop
-        file has this app ID or it is the app ID of an installed Flatpak
-        application.
+        ``org.freedesktop.DBus.Error.InvalidArgs`` if @app_id is not a valid
+        D-Bus well-known name or is the app ID of an installed Flatpak.
     -->
     <method name="SetName">
       <arg type="s" name="app_id" direction="in"/>
@@ -48,10 +54,7 @@
     <!--
         ListApps:
         @options: Vardict with optional further information.
-        @apps: Running providers, as app IDs with details.
-
-        For sandboxed clients, only providers the client is connected to are
-        listed.
+        @apps: Installed providers, as app IDs with details.
 
         Keys in each details vardict:
 
@@ -66,6 +69,17 @@
         * ``connected`` (``b``)
 
           Whether the client is connected to the provider.
+
+        * ``pending`` (``b``)
+
+          Whether new actions, or actions whose level became less strict,
+          are waiting for the user's approval.
+
+        * ``running`` (``b``)
+
+          Whether the provider is running. Present for every provider when
+          the client is unsandboxed, and only for providers the client is
+          connected to when the client is sandboxed.
     -->
     <method name="ListApps">
       <arg type="a{sv}" name="options" direction="in"/>
@@ -74,14 +88,16 @@
 
     <!--
         RequestConnection:
+        @request_id: Identifier of the request, chosen by the client.
         @app_id: App ID of the provider, or the empty string.
         @options: Vardict with optional further information.
-        @request_id: Identifier of the request.
 
-        Asks the user to connect the client to a provider. For sandboxed
-        clients, and when @app_id is empty, the broker shows a chooser of
-        running providers, with @app_id pre-selected if it is running. On
-        success, ``Finished`` carries the provider's ``app_id`` (``s``).
+        Asks the user to connect the client to a provider. When @app_id is
+        empty, the broker first shows a chooser of running providers. When a
+        sandboxed client names a provider that is not running, the broker
+        shows a window asking the user to open it and ends the request with
+        ``not_running`` only once the user closes it. On success,
+        ``Finished`` carries the provider's ``app_id`` (``s``).
 
         Supported keys in the @options vardict include:
 
@@ -94,13 +110,15 @@
 
           Activation token for the prompt window.
 
-        Fails with ``org.freedesktop.DBus.Error.LimitsExceeded`` if the
-        client already has a connection request open.
+        Fails with ``org.freedesktop.DBus.Error.InvalidArgs`` if
+        @request_id is already in use, and with
+        ``org.freedesktop.DBus.Error.LimitsExceeded`` if the client already
+        has a connection request open.
     -->
     <method name="RequestConnection">
+      <arg type="s" name="request_id" direction="in"/>
       <arg type="s" name="app_id" direction="in"/>
       <arg type="a{sv}" name="options" direction="in"/>
-      <arg type="s" name="request_id" direction="out"/>
     </method>
 
     <!--
@@ -131,13 +149,14 @@
 
     <!--
         Invoke:
+        @request_id: Identifier of the request, chosen by the client.
         @app_id: App ID of the provider.
         @action: Name of the action.
         @arguments: JSON object with the arguments. At most 1 MiB, with no
-          duplicate keys and no unpaired surrogate escapes. The broker
-          forwards its own serialization of it.
+          duplicate keys, no unpaired surrogate escapes and no nesting deeper
+          than 64 levels. The broker forwards its own serialization of it,
+          keeping every number exactly as written.
         @options: Vardict with optional further information.
-        @request_id: Identifier of the request.
 
         Calls an action. On success, ``Finished`` carries ``result``
         (``s``), the JSON result.
@@ -151,28 +170,32 @@
 
         * ``activation_token`` (``s``)
 
-          Activation token, passed to the provider so it can raise a window.
+          Activation token, passed only to the provider so it can raise a
+          window.
 
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the client
         is not connected or has not approved the action, including when the
         action does not exist; with ``org.freedesktop.DBus.Error.InvalidArgs``
-        if @arguments is not a JSON object or exceeds the limit; and with
+        if @request_id is already in use or @arguments is not a valid JSON
+        object within the limits; and with
         ``org.freedesktop.DBus.Error.LimitsExceeded`` if the action is
         ``always`` and the client already has 8 calls waiting for a prompt.
     -->
     <method name="Invoke">
+      <arg type="s" name="request_id" direction="in"/>
       <arg type="s" name="app_id" direction="in"/>
       <arg type="s" name="action" direction="in"/>
       <arg type="s" name="arguments" direction="in"/>
       <arg type="a{sv}" name="options" direction="in"/>
-      <arg type="s" name="request_id" direction="out"/>
     </method>
 
     <!--
         Cancel:
         @request_id: Identifier of the request.
 
-        Ends a request at once. ``Finished`` follows with reason
+        Ends one of the client's own open requests at once, and does nothing
+        if the client has no open request with this ID. ``Finished`` follows
+        with reason
         ``cancelled``. A waiting or queued prompt is closed; a call already
         forwarded to the provider keeps running and its result is
         discarded.
