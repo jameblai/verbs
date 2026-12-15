@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Verbs 0.1 (draft). See spec/verbs.md, section 13.
+-->
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node name="/" xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
+  <!--
+      org.freedesktop.handler.portal.experimental.Verbs1:
+      @short_description: Verbs handler service
+
+      Keeps the provider registry and verb cache, starts providers and
+      forwards calls to them. Owns the bus name
+      org.freedesktop.handler.portal.experimental.Verbs and exports this
+      interface at /org/freedesktop/handler/portal/Verbs.
+
+      Called only by xdg-desktop-portal. Every call from any other sender is
+      rejected with org.freedesktop.portal.Error.NotAllowed. Signals are sent
+      only to xdg-desktop-portal.
+
+      This documentation describes version 1 of this interface.
+  -->
+  <interface name="org.freedesktop.handler.portal.experimental.Verbs1">
+
+    <!--
+        RegisterProvider:
+        @sender: Unique bus name of the provider.
+        @app_id: Provider app ID, as identified by the portal.
+        @verified: Whether the app ID is verified.
+        @options: None defined.
+        @handler: The handler's unique bus name.
+    -->
+    <method name="RegisterProvider">
+      <arg type="s" name="sender" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="b" name="verified" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="handler" direction="out"/>
+    </method>
+
+    <!--
+        ListProviders:
+        @options: None defined.
+        @providers: Array of (app_id, info). info keys: name (s),
+          verified (b), running (b).
+    -->
+    <method name="ListProviders">
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="a(sa{sv})" name="providers" direction="out"/>
+    </method>
+
+    <!--
+        ListVerbs:
+        @app_id: Provider app ID.
+        @options: locale (s).
+        @verbs: JSON array of all of the provider's verb definitions.
+        @info: Keys: cached (b).
+
+        Starts an activatable provider that has no cached verbs.
+    -->
+    <method name="ListVerbs">
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="verbs" direction="out"/>
+      <arg type="a{sv}" name="info" direction="out"/>
+    </method>
+
+    <!--
+        Invoke:
+        @call_id: Unpredictable identifier chosen by the portal for the
+          handler to use with the provider.
+        @app_id: Provider app ID.
+        @verb: Verb name.
+        @arguments: JSON object.
+        @context: caller_app_id (s), caller_verified (b), confirmed (b),
+          locale (s), activation_token (s, optional).
+
+        Returns once the call has been accepted. The outcome is reported
+        with CallCompleted.
+    -->
+    <method name="Invoke">
+      <arg type="s" name="call_id" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="verb" direction="in"/>
+      <arg type="s" name="arguments" direction="in"/>
+      <arg type="a{sv}" name="context" direction="in"/>
+    </method>
+
+    <!--
+        Cancel:
+        @call_id: The call. Forwarded to the provider if it is running it.
+    -->
+    <method name="Cancel">
+      <arg type="s" name="call_id" direction="in"/>
+    </method>
+
+    <!--
+        NotifyVerbsChanged:
+        @app_id: Provider app ID, as identified by the portal.
+    -->
+    <method name="NotifyVerbsChanged">
+      <arg type="s" name="app_id" direction="in"/>
+    </method>
+
+    <!--
+        ReportProgress:
+        @app_id: Provider app ID, as identified by the portal. Ignored unless
+          the call was forwarded to this provider.
+    -->
+    <method name="ReportProgress">
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="call_id" direction="in"/>
+      <arg type="d" name="progress" direction="in"/>
+      <arg type="d" name="total" direction="in"/>
+      <arg type="s" name="message" direction="in"/>
+    </method>
+
+    <!--
+        CompleteCall:
+        @app_id: Provider app ID, as identified by the portal. Ignored unless
+          the call was forwarded to this provider.
+    -->
+    <method name="CompleteCall">
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="call_id" direction="in"/>
+      <arg type="u" name="status" direction="in"/>
+      <arg type="s" name="result" direction="in"/>
+      <arg type="a{sv}" name="details" direction="in"/>
+    </method>
+
+    <signal name="CallProgress">
+      <arg type="s" name="call_id"/>
+      <arg type="d" name="progress"/>
+      <arg type="d" name="total"/>
+      <arg type="s" name="message"/>
+    </signal>
+
+    <!--
+        CallCompleted:
+        @status: 0 if the verb ran, 2 otherwise.
+        @result: JSON result for status 0.
+        @details: reason (s): failed or not_running; error_message (s),
+          optional.
+    -->
+    <signal name="CallCompleted">
+      <arg type="s" name="call_id"/>
+      <arg type="u" name="status"/>
+      <arg type="s" name="result"/>
+      <arg type="a{sv}" name="details"/>
+    </signal>
+
+    <signal name="VerbsChanged">
+      <arg type="s" name="app_id"/>
+    </signal>
+
+    <property name="version" type="u" access="read"/>
+  </interface>
+</node>

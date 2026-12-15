@@ -1,38 +1,50 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Verbs 0.1 (draft): provider interface.
-  Exported by applications on their org.freedesktop.Application object path,
-  for example /org/example/Mail for org.example.Mail.
-  See spec/verbs.md, sections 4 and 10.
-
-  Every method call and property read MUST be rejected with
-  org.freedesktop.portal.Error.NotAllowed unless it comes from the unique bus
-  name that answered the provider's RegisterProvider call.
+  Verbs 0.1 (draft). See spec/verbs.md, sections 5 and 15.
 -->
 <!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
   "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
-<node>
+<node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
+  <!--
+      org.freedesktop.portal.experimental.VerbsProvider1:
+      @short_description: Implemented by applications that expose verbs
 
+      Exported on the application's org.freedesktop.Application object path,
+      for example /org/example/Mail for org.example.Mail.
+
+      Every method call and property read MUST be rejected with
+      org.freedesktop.portal.Error.NotAllowed unless it comes from the
+      handler's unique bus name returned by RegisterProvider.
+
+      This documentation describes version 1 of this interface.
+  -->
   <interface name="org.freedesktop.portal.experimental.VerbsProvider1">
 
     <!--
-      ListVerbs:
-      verbs is a JSON array of verb definitions.
-      Options: locale (s).
+        ListVerbs:
+        @options: Vardict with optional further information.
+        @verbs: JSON array of verb definitions, at most 4 MiB.
+
+        Supported keys in @options:
+        * locale (s): BCP 47 language tag.
     -->
     <method name="ListVerbs">
       <arg type="a{sv}" name="options" direction="in"/>
       <arg type="s" name="verbs" direction="out"/>
-      <arg type="s" name="etag" direction="out"/>
     </method>
 
     <!--
-      Invoke:
-      Returns once the call has started. Report progress with ReportProgress
-      and the outcome with CompleteCall on the portal.
-      context has caller_app_id (s),
-      caller_verified (b), confirmed (b), locale (s) and optionally
-      activation_token (s).
+        Invoke:
+        @call_id: Identifier of the call.
+        @verb: Verb name.
+        @arguments: JSON object. The provider MUST validate it against the
+          verb's inputSchema.
+        @context: caller_app_id (s), caller_verified (b), confirmed (b),
+          locale (s), activation_token (s, optional).
+
+        Returns once the call has started. Report progress with
+        ReportProgress and the outcome with CompleteCall on the portal,
+        exactly once per accepted call.
     -->
     <method name="Invoke">
       <arg type="s" name="call_id" direction="in"/>
@@ -41,24 +53,16 @@
       <arg type="a{sv}" name="context" direction="in"/>
     </method>
 
+    <!--
+        Cancel:
+        @call_id: Identifier of the call.
+
+        Asks the provider to stop. The provider still calls CompleteCall.
+    -->
     <method name="Cancel">
       <arg type="s" name="call_id" direction="in"/>
     </method>
 
-    <!--
-      SummarizeCall:
-      One-line, human-readable summary for an "always" prompt.
-      Must not have side effects.
-      Options: locale (s).
-    -->
-    <method name="SummarizeCall">
-      <arg type="s" name="verb" direction="in"/>
-      <arg type="s" name="arguments" direction="in"/>
-      <arg type="a{sv}" name="options" direction="in"/>
-      <arg type="s" name="summary" direction="out"/>
-    </method>
-
     <property name="version" type="u" access="read"/>
   </interface>
-
 </node>

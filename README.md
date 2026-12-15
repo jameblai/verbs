@@ -19,7 +19,7 @@ Planned:
 
 | Path | Contents |
 | --- | --- |
-| `broker/` | Prototype portal daemon, in Rust. Implements the portal interface on the bus name `nz.blair.Verbs` |
+| `broker/` | Prototype daemon, in Rust. Implements the Verbs handler service, plus a stand-in for the portal frontend on the bus name `nz.blair.Verbs` until it exists in xdg-desktop-portal |
 | `packages/verbs/` | TypeScript library for providers |
 | `packages/mcp-bridge/` | MCP server that exposes Verbs to MCP clients such as Claude Desktop |
 | `examples/electron-demo/` | Electron demo application that exposes verbs |
