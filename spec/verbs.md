@@ -98,27 +98,22 @@ Verbs has three roles: assistants, the broker and providers. All traffic uses
 the D-Bus session bus.
 
 ```mermaid
-sequenceDiagram
-    participant A as Assistant
-    participant B as Broker
-    participant S as System prompt
-    participant P as Provider
-
-    A->>B: Invoke(app_id, verb, arguments)
-    B->>B: Check connect grant, validate arguments
-    B-->>A: Call handle
-    opt Verb confirmation is "always"
-        B->>S: Show prompt
-        S-->>B: User approves or denies
-    end
-    alt Allowed or approved
-        B->>P: Invoke(call_id, verb, arguments, context)
-        P-->>B: Progress, Completed
-        B-->>A: Progress, Completed(success)
-    else Denied
-        B-->>A: Completed(denied)
-    end
+flowchart TD
+    start["Assistant calls Invoke on the broker"] --> grant{"Connected to this app?"}
+    grant -- No --> notConnected["Call fails: NotConnected"]
+    grant -- Yes --> valid{"Arguments valid?"}
+    valid -- No --> invalid["Call fails: InvalidArguments"]
+    valid -- Yes --> level{"Confirmation level?"}
+    level -- "none or prompt" --> forward["Broker forwards the call to the app"]
+    level -- always --> prompt["System prompt asks the user to approve or deny"]
+    prompt -- Approve --> forward
+    prompt -- Deny --> denied["Call ends as denied. The app never hears about it."]
+    forward --> run["App runs the verb and reports progress"]
+    run --> done["Call ends with the result"]
 ```
+
+For `prompt` verbs, the assistant asks the user before it calls `Invoke`, so
+the broker forwards them without a prompt of its own.
 
 - **Assistants** talk only to the broker, through the `org.freedesktop.Verbs1`
   interface.
@@ -306,25 +301,13 @@ One request covers exactly one provider. The broker MUST NOT offer a way to
 connect an assistant to every provider at once.
 
 ```mermaid
-sequenceDiagram
-    participant A as Assistant
-    participant B as Broker
-    participant S as System prompt
-
-    A->>B: RequestConnection(app_id, reason)
-    B-->>A: Call handle
-    alt Grant already exists
-        B-->>A: Completed(success)
-    else No grant
-        B->>S: "Claude wants to connect to Mail", authenticate
-        S-->>B: User approves or denies
-        alt Approved
-            B->>B: Store grant (assistant, provider)
-            B-->>A: Completed(success), ConnectionChanged
-        else Denied
-            B-->>A: Completed(denied)
-        end
-    end
+flowchart TD
+    start["Assistant calls RequestConnection for one app"] --> exists{"Already connected?"}
+    exists -- Yes --> connected["Connected, no prompt shown"]
+    exists -- No --> prompt["System prompt: Claude wants to connect to Mail. The user authenticates to approve."]
+    prompt -- Approve --> store["Broker stores the grant"]
+    store --> connected
+    prompt -- Deny --> denied["Not connected"]
 ```
 
 ### 6.2 Storing and revoking grants
