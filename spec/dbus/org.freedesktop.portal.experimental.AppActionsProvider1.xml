@@ -1,0 +1,84 @@
+<?xml version="1.0"?>
+<!--
+  AppActions 0.1 (draft). See spec/app-actions.md, section 4.
+-->
+<node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
+  <!--
+      org.freedesktop.portal.experimental.AppActionsProvider1:
+      @short_description: Implemented by applications that expose actions
+
+      Exported on the application's ``org.freedesktop.Application`` object
+      path, for example ``/org/example/Mail`` for ``org.example.Mail``.
+
+      Every method call and property read must be rejected with
+      ``org.freedesktop.portal.Error.NotAllowed`` unless it comes from the
+      unique bus name that ``RegisterProvider`` returned.
+
+      This documentation describes version 1 of this interface.
+  -->
+  <interface name="org.freedesktop.portal.experimental.AppActionsProvider1">
+
+    <!--
+        ListActions:
+        @options: Vardict with optional further information.
+        @actions: JSON array of action definitions. At most 4 MiB.
+
+        Supported keys in the @options vardict include:
+
+        * ``locale`` (``s``)
+
+          BCP 47 language tag for titles and descriptions.
+    -->
+    <method name="ListActions">
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="actions" direction="out"/>
+    </method>
+
+    <!--
+        Invoke:
+        @call_id: Identifier of the call.
+        @action: Name of the action.
+        @arguments: JSON object with the arguments. The provider must
+          validate it against the action's ``inputSchema``.
+        @context: Vardict with information about the call.
+
+        Starts a call and returns once it has started. The provider reports
+        progress with ``ReportProgress`` and the outcome with ``CompleteCall``
+        on the portal.
+
+        Keys in the @context vardict:
+
+        * ``caller_app_id`` (``s``)
+        * ``caller_verified`` (``b``)
+        * ``confirmed`` (``b``)
+
+          True if the user allowed an ``always`` prompt for this call.
+
+        * ``locale`` (``s``)
+        * ``activation_token`` (``s``)
+
+          Only present if the client passed one.
+
+        These keys are for display and logging, not for security decisions.
+    -->
+    <method name="Invoke">
+      <arg type="s" name="call_id" direction="in"/>
+      <arg type="s" name="action" direction="in"/>
+      <arg type="s" name="arguments" direction="in"/>
+      <arg type="a{sv}" name="context" direction="in"/>
+    </method>
+
+    <!--
+        Cancel:
+        @call_id: Identifier of the call.
+
+        Asks the provider to stop a call. The provider may finish it anyway,
+        and still calls ``CompleteCall``.
+    -->
+    <method name="Cancel">
+      <arg type="s" name="call_id" direction="in"/>
+    </method>
+
+    <property name="version" type="u" access="read"/>
+  </interface>
+</node>

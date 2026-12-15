@@ -1,0 +1,156 @@
+<?xml version="1.0"?>
+<!--
+  AppActions 0.1 (draft). See spec/app-actions.md, section 8.
+-->
+<node name="/" xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
+  <!--
+      org.freedesktop.impl.portal.experimental.AppActions:
+      @short_description: AppActions prompt backend
+
+      Draws the provider chooser, connection prompts and call prompts.
+
+      All text from providers and clients must be rendered as plain text,
+      never markup. The provider's text, the client's text and the arguments
+      must be visibly separate, and long content must scroll rather than be
+      cut off.
+
+      Responses use the codes 0 (allowed), 1 (denied) and 2 (other).
+
+      This documentation describes version 1 of this interface.
+  -->
+  <interface name="org.freedesktop.impl.portal.experimental.AppActions">
+
+    <!--
+        ChooseProvider:
+        @handle: Object path for the ``org.freedesktop.impl.portal.Request``
+          object representing this call.
+        @app_id: App ID of the client.
+        @parent_window: Identifier for the client's window, see
+          :doc:`window-identifiers`.
+        @providers: Running providers, each an app ID with a vardict.
+        @options: Vardict with optional further information.
+        @response: Numeric response.
+        @results: Vardict with the results of the call.
+
+        Lets the user pick a provider, then asks whether to connect to it in
+        the same dialog. Responds 0 only if the user picked a provider and
+        allowed the connection.
+
+        Keys in each @providers entry:
+
+        * ``name`` (``s``)
+        * ``verified`` (``b``)
+        * ``actions`` (``a(sss)``)
+
+          Each action's confirmation level, title and description.
+
+        Supported keys in the @options vardict include:
+
+        * ``client_name`` (``s``)
+        * ``client_verified`` (``b``)
+        * ``reason`` (``s``)
+
+          The client's reason, labelled as the client's claim.
+
+        The following results get returned:
+
+        * ``app_id`` (``s``)
+
+          App ID of the chosen provider.
+    -->
+    <method name="ChooseProvider">
+      <arg type="o" name="handle" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/>
+      <arg type="a(sa{sv})" name="providers" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/>
+      <arg type="a{sv}" name="results" direction="out"/>
+    </method>
+
+    <!--
+        ConfirmConnection:
+        @handle: Object path for the ``org.freedesktop.impl.portal.Request``
+          object representing this call.
+        @app_id: App ID of the client.
+        @parent_window: Identifier for the client's window, see
+          :doc:`window-identifiers`.
+        @provider_app_id: App ID of the provider.
+        @options: Vardict with optional further information.
+        @response: Numeric response.
+        @results: Vardict with the results of the call. No keys are defined.
+
+        Asks whether to connect the client to a provider.
+
+        Supported keys in the @options vardict include:
+
+        * ``client_name`` (``s``)
+        * ``client_verified`` (``b``)
+        * ``provider_name`` (``s``)
+        * ``provider_verified`` (``b``)
+        * ``actions`` (``a(sss)``)
+
+          Each action's confirmation level, title and description.
+
+        * ``changes_only`` (``b``)
+
+          True when only actions added or relaxed since the last approval are
+          listed.
+
+        * ``reason`` (``s``)
+
+          The client's reason, labelled as the client's claim.
+    -->
+    <method name="ConfirmConnection">
+      <arg type="o" name="handle" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="parent_window" direction="in"/>
+      <arg type="s" name="provider_app_id" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/>
+      <arg type="a{sv}" name="results" direction="out"/>
+    </method>
+
+    <!--
+        ConfirmCall:
+        @handle: Object path for the ``org.freedesktop.impl.portal.Request``
+          object representing this call.
+        @app_id: App ID of the client.
+        @provider_app_id: App ID of the provider.
+        @options: Vardict with optional further information.
+        @response: Numeric response.
+        @results: Vardict with the results of the call. No keys are defined.
+
+        Asks whether to allow one call to an ``always`` action. There is no
+        parent window: the prompt is system-modal and owned by the desktop
+        shell, so that the client cannot cover or place it, and it is shown
+        even when the client is not focused.
+
+        Supported keys in the @options vardict include:
+
+        * ``client_name`` (``s``)
+        * ``client_verified`` (``b``)
+        * ``provider_name`` (``s``)
+        * ``provider_verified`` (``b``)
+        * ``title`` (``s``)
+        * ``description`` (``s``)
+        * ``arguments`` (``a(ss)``)
+
+          Each argument's name and its value as JSON text.
+
+        * ``reason`` (``s``)
+
+          The client's reason, labelled as the client's claim.
+    -->
+    <method name="ConfirmCall">
+      <arg type="o" name="handle" direction="in"/>
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="provider_app_id" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="u" name="response" direction="out"/>
+      <arg type="a{sv}" name="results" direction="out"/>
+    </method>
+
+    <property name="version" type="u" access="read"/>
+  </interface>
+</node>
