@@ -16,6 +16,7 @@ Status: early exploration, nothing is stable.
 | Path | Contents |
 | --- | --- |
 | `spec/` | The Verbs specification, rationale, D-Bus interfaces and action JSON Schema |
+| `glossary.md` | The words this project uses, and the ones to avoid |
 
 Planned:
 
