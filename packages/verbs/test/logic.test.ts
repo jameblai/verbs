@@ -3,20 +3,27 @@ import { type } from "arktype";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 import { z } from "zod";
-import { appIdToObjectPath, filterActions } from "../src/actions.ts";
 import {
-  ActionError,
-  DBusErrorName,
+  appIdToObjectPath,
+  parseActionList,
+  parseAppId,
+} from "../src/actions.ts";
+import {
+  AccessDenied,
   defineAction,
+  Denied,
   desktopEntry,
-  FinishedStatus,
+  err,
+  fail,
   fromJsonSchema,
-  VerbsDBusError,
-  VerbsRequestError,
+  InvalidAppId,
+  ok,
+  RequestFailed,
   type ActionContext,
   type ObjectSchema,
 } from "../src/index.ts";
 import { checkArguments } from "../src/json.ts";
+import { unwrap, unwrapErr } from "./helpers.ts";
 
 const schema = { type: "object" as const };
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
@@ -43,8 +50,10 @@ describe("checkArguments extra cases", () => {
     ["", false],
     ['{"a":NaN}', false],
   ];
-  for (const [text, ok] of cases)
-    test(JSON.stringify(text), () => expect(checkArguments(text).ok).toBe(ok));
+  for (const [text, valid] of cases)
+    test(JSON.stringify(text), () =>
+      expect(checkArguments(text).ok).toBe(valid),
+    );
 
   test("1 MiB limit counts UTF-8 bytes", () => {
     const fill = (n: number) => `{"a":"${"é".repeat(n)}"}`;
@@ -56,36 +65,63 @@ describe("checkArguments extra cases", () => {
   });
 });
 
-describe("filterActions", () => {
-  test("keeps unknown fields, other schemas and order", () => {
-    const list = [
+describe("parseActionList", () => {
+  const parse = (list: unknown[]) => parseActionList(JSON.stringify(list));
+  test("keeps unknown fields and order, and leaves out known fields of the wrong type", () => {
+    const annotations = { title: "B", readOnlyHint: true, custom: 1 };
+    expect(
+      parse([
+        {
+          name: "b",
+          title: 5,
+          description: "d",
+          inputSchema: schema,
+          outputSchema: "junk",
+          annotations,
+          icons: [{ src: "x" }],
+          execution: {},
+        },
+        {
+          name: "a",
+          inputSchema: schema,
+          outputSchema: schema,
+          annotations: { readOnlyHint: "yes" },
+          confirmation: 3,
+        },
+        { name: "c", inputSchema: schema, confirmation: "prompt" },
+      ]),
+    ).toEqual([
       {
         name: "b",
+        description: "d",
         inputSchema: schema,
-        outputSchema: "junk",
+        annotations,
         icons: [{ src: "x" }],
         execution: {},
       },
-      { name: "a", inputSchema: schema, confirmation: 3 },
-    ];
-    const kept = filterActions(list);
-    expect(kept.map((k) => k.definition)).toEqual(list as never);
-    expect(kept.map((k) => k.confirmation)).toEqual(["always", "always"]);
+      { name: "a", inputSchema: schema, outputSchema: schema },
+      { name: "c", inputSchema: schema, confirmation: "prompt" },
+    ]);
   });
   test("a duplicate with a bad inputSchema still drops its twin", () => {
-    expect(
-      filterActions([{ name: "a", inputSchema: schema }, { name: "a" }]),
-    ).toEqual([]);
+    expect(parse([{ name: "a", inputSchema: schema }, { name: "a" }])).toEqual(
+      [],
+    );
   });
   test("non-string names, arrays and null are dropped", () => {
     expect(
-      filterActions([
+      parse([
         null,
         [],
         { name: 1, inputSchema: schema },
+        { name: "", inputSchema: schema },
         { name: "x", inputSchema: [] },
       ]),
     ).toEqual([]);
+  });
+  test("anything but a JSON array is refused", () => {
+    for (const text of ["{}", "", "[", "null"])
+      expect(parseActionList(text)).toBeUndefined();
   });
 });
 
@@ -96,7 +132,7 @@ describe("defineAction", () => {
     output: z.object({ sum: z.number() }),
     confirmation: "none",
     handler: ({ a, b }) => {
-      if (a < 0) throw new ActionError("negative numbers are not supported");
+      if (a < 0) return fail("negative numbers are not supported");
       if (a > 100) throw new Error("secret detail");
       return { sum: a + b };
     },
@@ -114,12 +150,9 @@ describe("defineAction", () => {
   test("leaves out unset fields, so confirmation defaults to always", () => {
     const bare = defineAction({ input: z.object({}), handler: () => "" });
     expect(Object.keys(bare.definition)).toEqual(["inputSchema"]);
-    expect(filterActions([{ name: "bare", ...bare.definition }])).toEqual([
-      {
-        definition: { name: "bare", ...bare.definition },
-        confirmation: "always",
-      },
-    ]);
+    expect(
+      parseActionList(JSON.stringify([{ name: "bare", ...bare.definition }])),
+    ).toEqual([{ name: "bare", ...bare.definition }]);
   });
 
   test("structured results carry a JSON text copy", async () => {
@@ -154,7 +187,7 @@ describe("defineAction", () => {
     });
   });
 
-  test("invalid arguments and ActionError give isError results", async () => {
+  test("invalid arguments and fail give isError results", async () => {
     const invalid = await sum.run({ a: "1", b: 2 }, context);
     expect(invalid.isError).toBe(true);
     expect(invalid.content[0]!["text"]).toStartWith("Invalid arguments: a: ");
@@ -352,10 +385,11 @@ describe("fromJsonSchema", () => {
   });
 });
 
-test("appIdToObjectPath maps . to / and - to _ (Section 4.1)", () => {
-  expect(appIdToObjectPath("org.example.Mail")).toBe("/org/example/Mail");
-  expect(appIdToObjectPath("org.example.my-app")).toBe("/org/example/my_app");
-  expect(() => appIdToObjectPath("firefox")).toThrow();
+test("app IDs are parsed, and their object path maps . to / and - to _ (Section 4.1)", () => {
+  const path = (appId: string) => appIdToObjectPath(unwrap(parseAppId(appId)));
+  expect(path("org.example.Mail")).toBe("/org/example/Mail");
+  expect(path("org.example.my-app")).toBe("/org/example/my_app");
+  expect(parseAppId("firefox")).toEqual(err(new InvalidAppId("firefox")));
 });
 
 describe("desktopEntry", () => {
@@ -371,46 +405,47 @@ describe("desktopEntry", () => {
         dbusActivatable: true,
         implements: ["org.freedesktop.Application", "nz.blair.VerbsProvider1"],
       }),
-    ).toBe(
-      [
-        "[Desktop Entry]",
-        "Type=Application",
-        "Name=Mail\\nApp",
-        "Exec=mail %u",
-        "Icon=mail",
-        "Comment=Read\\\\write",
-        "NoDisplay=true",
-        "DBusActivatable=true",
-        "Implements=nz.blair.VerbsProvider1;org.freedesktop.Application;",
-        "",
-      ].join("\n"),
+    ).toEqual(
+      ok(
+        [
+          "[Desktop Entry]",
+          "Type=Application",
+          "Name=Mail\\nApp",
+          "Exec=mail %u",
+          "Icon=mail",
+          "Comment=Read\\\\write",
+          "NoDisplay=true",
+          "DBusActivatable=true",
+          "Implements=nz.blair.VerbsProvider1;org.freedesktop.Application;",
+          "",
+        ].join("\n"),
+      ),
     );
   });
 
   test("refuses app IDs that are not bus names", () => {
-    for (const appId of ["firefox", "org.example.2048", ":1.4", "", "a..b"])
-      expect(() => desktopEntry({ appId, name: "x", exec: "x" })).toThrow(
-        /bus name/,
-      );
+    for (const appId of ["firefox", "org.example.2048", ":1.4", "", "a..b"]) {
+      const error = unwrapErr(desktopEntry({ appId, name: "x", exec: "x" }));
+      expect(error).toBeInstanceOf(InvalidAppId);
+      expect(error.appId).toBe(appId);
+    }
   });
 });
 
-test("VerbsRequestError describes denials and other endings", () => {
-  const denied = new VerbsRequestError(FinishedStatus.Denied);
-  expect([denied.denied, denied.message]).toEqual([
-    true,
-    "Verbs request denied by the user",
+test("errors carry a tag, structured fields and a message", () => {
+  const denied = new Denied("Invoke");
+  expect([denied._tag, denied.method, denied.message]).toEqual([
+    "Denied",
+    "Invoke",
+    "the user denied Invoke",
   ]);
-  const failed = new VerbsRequestError(
-    FinishedStatus.Other,
-    "not_running",
-    "open it",
-  );
-  expect([failed.denied, failed.message]).toEqual([
-    false,
-    "Verbs request ended: not_running (open it)",
+  const failed = new RequestFailed("RequestConnection", "failed", "no app");
+  expect([failed._tag, failed.reason, failed.message]).toEqual([
+    "RequestFailed",
+    "failed",
+    "RequestConnection ended: failed: no app",
   ]);
-  expect(new VerbsDBusError(DBusErrorName.AccessDenied, "no").message).toBe(
-    "org.freedesktop.DBus.Error.AccessDenied: no",
+  expect(new AccessDenied("ListActions", "").message).toBe(
+    "the broker denied ListActions",
   );
 });

@@ -1,23 +1,26 @@
-import { isValidBusName } from "./actions.ts";
+import { parseAppId } from "./actions.ts";
 import { PROVIDER_INTERFACE } from "./constants.ts";
+import type { InvalidAppId } from "./errors.ts";
+import { ok, type Result } from "./result.ts";
 
 /** Fields of the `[Desktop Entry]` group written by {@link desktopEntry}. */
 export interface DesktopEntryOptions {
   /** The app ID. The file must be installed as `<appId>.desktop`. */
-  appId: string;
+  readonly appId: string;
   /** Display name, shown in prompts and by `ListApps`. */
-  name: string;
+  readonly name: string;
   /** Command line to start the application. */
-  exec: string;
+  readonly exec: string;
   /** Icon name or absolute path. */
-  icon?: string;
-  comment?: string;
+  readonly icon?: string;
+  /** Tooltip text. */
+  readonly comment?: string;
   /** Hide the entry from menus (`NoDisplay=true`); it still declares the provider. */
-  noDisplay?: boolean;
+  readonly noDisplay?: boolean;
   /** Whether the app is D-Bus activatable (`DBusActivatable=true`). */
-  dbusActivatable?: boolean;
+  readonly dbusActivatable?: boolean;
   /** Other interfaces to list in `Implements` besides the provider interface. */
-  implements?: string[];
+  readonly implements?: readonly string[];
 }
 
 function escapeValue(value: string): string {
@@ -32,13 +35,16 @@ function escapeValue(value: string): string {
  * Generates a desktop file that declares the application as a provider with
  * `Implements=nz.blair.VerbsProvider1;`. Install it as
  * `$XDG_DATA_HOME/applications/<appId>.desktop` or the system equivalent.
+ *
+ * @param options - The fields of the desktop file.
+ * @returns The file's text, or `InvalidAppId` when the app ID is not a valid
+ * D-Bus bus name and so cannot be a provider.
  */
-export function desktopEntry(options: DesktopEntryOptions): string {
-  if (!isValidBusName(options.appId)) {
-    throw new TypeError(
-      `app ID ${JSON.stringify(options.appId)} is not a valid D-Bus bus name, so it cannot be a provider`,
-    );
-  }
+export function desktopEntry(
+  options: DesktopEntryOptions,
+): Result<string, InvalidAppId> {
+  const appId = parseAppId(options.appId);
+  if (appId._tag === "err") return appId;
   const implementsList = [
     PROVIDER_INTERFACE,
     ...(options.implements ?? []).filter((i) => i !== PROVIDER_INTERFACE),
@@ -56,5 +62,5 @@ export function desktopEntry(options: DesktopEntryOptions): string {
   if (options.noDisplay) lines.push("NoDisplay=true");
   if (options.dbusActivatable) lines.push("DBusActivatable=true");
   lines.push(`Implements=${implementsList.map((i) => `${i};`).join("")}`);
-  return lines.join("\n") + "\n";
+  return ok(lines.join("\n") + "\n");
 }

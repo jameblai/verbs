@@ -1,34 +1,67 @@
 export {
   defineAction,
+  fail,
   type Action,
   type ActionContext,
+  type ActionFailure,
   type ActionOptions,
   type ActionSchema,
+  type DefinitionWithoutName,
+  type HandlerResult,
 } from "./define-action.ts";
 export { fromJsonSchema } from "./from-json-schema.ts";
 export {
   createProvider,
   type Actions,
+  type CreateProviderError,
   type Provider,
   type ProviderOptions,
+  type SetActionsError,
 } from "./provider.ts";
 export {
   connectClient,
   type AppInfo,
+  type BrokerFailure,
   type Client,
   type ClientEvents,
   type ClientOptions,
+  type ConnectClientError,
+  type DisconnectError,
+  type InvokeError,
   type InvokeOptions,
+  type ListActionsError,
+  type ListAppsError,
+  type RequestConnectionError,
   type RequestConnectionOptions,
+  type RequestOutcomeError,
 } from "./client.ts";
 export { desktopEntry, type DesktopEntryOptions } from "./desktop.ts";
-export { ActionError, VerbsDBusError, VerbsRequestError } from "./errors.ts";
 export {
-  DBusErrorName,
-  FinishedStatus,
-  type Confirmation,
-  type FinishedReason,
-} from "./constants.ts";
+  AccessDenied,
+  ActionListTooLarge,
+  BrokerError,
+  BrokerGone,
+  BusFailed,
+  Cancelled,
+  ClientClosed,
+  Denied,
+  InvalidActionNames,
+  InvalidAppId,
+  InvalidArgs,
+  InvalidReply,
+  LimitsExceeded,
+  NameRejected,
+  NameTaken,
+  NotRunning,
+  PromptUnavailable,
+  RequestFailed,
+  ResultTooLarge,
+  type BrokerMethod,
+  type RequestMethod,
+} from "./errors.ts";
+export { err, ok, type Err, type Ok, type Result } from "./result.ts";
+export type { BusOptions } from "./dbus.ts";
+export type { Confirmation } from "./constants.ts";
 export type {
   StandardJSONSchemaV1,
   StandardSchemaV1,

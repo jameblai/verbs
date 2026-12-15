@@ -1,7 +1,63 @@
 import { Limits } from "./constants.ts";
+import type { JsonObject, JsonValue } from "./types.ts";
 
+/** Parses JSON text, or returns undefined when it is not valid JSON. */
+export function parseJson(text: string): JsonValue | undefined {
+  try {
+    // JSON.parse returns any, but only ever JSON values.
+    const value: JsonValue = JSON.parse(text);
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a JSON value is an object, not an array or null. */
+export function isJsonObject(
+  value: JsonValue | undefined,
+): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Whether a value is an object made by a literal, `JSON.parse` or `Object.create(null)`. */
+export function isPlainObject(
+  value: unknown,
+): value is Readonly<Record<string, unknown>> {
+  if (typeof value !== "object" || value === null) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/** Copies a value that JSON.stringify would write unchanged, or returns undefined for anything else. Keys whose value is undefined are left out, as JSON.stringify does. */
+export function toJsonValue(value: unknown): JsonValue | undefined {
+  if (value === null || typeof value === "string" || typeof value === "boolean")
+    return value;
+  if (typeof value === "number")
+    return Number.isFinite(value) ? value : undefined;
+  if (Array.isArray(value)) {
+    const items: JsonValue[] = [];
+    for (const item of value) {
+      const json = toJsonValue(item);
+      if (json === undefined) return undefined;
+      items.push(json);
+    }
+    return items;
+  }
+  if (!isPlainObject(value)) return undefined;
+  const object: Record<string, JsonValue> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined) continue;
+    const json = toJsonValue(item);
+    if (json === undefined) return undefined;
+    object[key] = json;
+  }
+  return object;
+}
+
+/** Whether call arguments are within the rules of Section 9.3, and why not. */
 export type ArgumentsCheck = { ok: true } | { ok: false; error: string };
 
+/** Checks call arguments as the broker must (Section 9.3). */
 export function checkArguments(text: string): ArgumentsCheck {
   if (utf8Length(text) > Limits.argumentsBytes)
     return {
@@ -17,6 +73,7 @@ export function checkArguments(text: string): ArgumentsCheck {
   }
 }
 
+/** The length of a string in UTF-8 bytes. */
 export function utf8Length(text: string): number {
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {

@@ -1,6 +1,10 @@
-import { findNonFragmentRef, isConfirmation } from "./actions.ts";
+import {
+  findNonFragmentRef,
+  isConfirmation,
+  isObjectSchema,
+} from "./actions.ts";
 import { JSON_SCHEMA_DIALECT, type Confirmation } from "./constants.ts";
-import { ActionError } from "./errors.ts";
+import { isJsonObject, toJsonValue } from "./json.ts";
 import type {
   StandardJSONSchemaV1,
   StandardSchemaV1,
@@ -9,9 +13,34 @@ import type {
   ActionAnnotations,
   ActionDefinition,
   CallToolResult,
-  JsonObject,
   ObjectSchema,
 } from "./types.ts";
+
+/**
+ * A handler's report that the action ran but failed, made by {@link fail}.
+ * The call ends with an `isError: true` result whose text is the message.
+ */
+export class ActionFailure {
+  /** Discriminates this value from a handler's other results. */
+  readonly _tag = "ActionFailure" as const;
+
+  /**
+   * @param message - The text of the `isError` result, which the client sees.
+   */
+  constructor(readonly message: string) {}
+}
+
+/**
+ * Returned by a handler to end the call with an `isError: true` result whose
+ * text is `message`, as in `return fail("Mailbox is full")`. The client sees
+ * the message, so keep secrets out of it.
+ *
+ * @param message - The text of the result.
+ * @returns A failure for the handler to return.
+ */
+export function fail(message: string): ActionFailure {
+  return new ActionFailure(message);
+}
 
 /**
  * A schema for an action's arguments or structured result: any Standard
@@ -26,8 +55,9 @@ export type ActionSchema<Input = unknown, Output = Input> = StandardSchemaV1<
 > &
   StandardJSONSchemaV1<Input, Output>;
 
-type DefinitionWithoutName = {
-  [
+/** An action definition without its name, which is the action's key in the provider's actions. */
+export type DefinitionWithoutName = {
+  readonly [
     K in keyof ActionDefinition as K extends "name" ? never : K
   ]: ActionDefinition[K];
 };
@@ -35,17 +65,19 @@ type DefinitionWithoutName = {
 /** What a handler learns about a call (Section 9.4). */
 export interface ActionContext {
   /** App ID of the calling client, for display and logging only. The broker has already checked access. */
-  callerAppId: string;
+  readonly callerAppId: string;
   /** Activation token the client passed, for raising a window. */
-  activationToken: string | undefined;
+  readonly activationToken: string | undefined;
   /** The arguments exactly as the client wrote them, for numbers beyond double precision. */
-  rawArguments: string;
+  readonly rawArguments: string;
   /** Aborted when the provider closes or the broker exits, since the result can no longer be delivered. */
-  signal: AbortSignal;
+  readonly signal: AbortSignal;
 }
 
-type HandlerResult<Output extends ActionSchema | undefined> =
+/** What a handler may return: text, a failure from {@link fail}, or, with an `output` schema, a structured result. */
+export type HandlerResult<Output extends ActionSchema | undefined> =
   | string
+  | ActionFailure
   | (Output extends ActionSchema ? StandardSchemaV1.InferInput<Output> : never);
 
 /** Options for {@link defineAction}. */
@@ -54,21 +86,23 @@ export interface ActionOptions<
   Output extends ActionSchema | undefined,
 > {
   /** Human-readable name in the session's language, such as "Send email". */
-  title?: string;
+  readonly title?: string;
   /** What the action does and when to use it, for clients and users alike. */
-  description?: string;
+  readonly description?: string;
   /** Schema for the arguments. Calls whose arguments do not match get an `isError` result without reaching the handler. */
-  input: Input;
+  readonly input: Input;
   /** Schema for the structured result. Required for handlers that return objects. */
-  output?: Output;
-  annotations?: ActionAnnotations;
+  readonly output?: Output;
+  /** Behaviour hints (Section 5.1). */
+  readonly annotations?: ActionAnnotations;
   /** Defaults to `"always"` (Section 7). */
-  confirmation?: Confirmation;
+  readonly confirmation?: Confirmation;
   /**
    * Runs the action. A string becomes the text of the result. An object is
    * checked against `output` and sent as `structuredContent` with a JSON text
-   * copy. Throw {@link ActionError} for an `isError` result; anything else
-   * thrown ends the call with reason `failed` and goes to `onError`.
+   * copy. Return {@link fail} for an `isError` result. Anything thrown is a
+   * defect: the call fails without the error's message and the error goes to
+   * `onError`.
    */
   handler(
     args: StandardSchemaV1.InferOutput<Input>,
@@ -82,13 +116,22 @@ export interface Action {
   readonly definition: DefinitionWithoutName;
   /**
    * Validates the arguments, runs the handler and builds the result, as an
-   * `Invoke` does. Rejects when the handler throws anything but
-   * {@link ActionError} or returns something `output` does not accept.
+   * `Invoke` does.
+   *
+   * @throws When the handler throws or returns something `output` does not
+   * accept, both defects.
    */
   run(args: unknown, context: ActionContext): Promise<CallToolResult>;
 }
 
-/** Describes an action. Throws if a schema does not describe an object. */
+/**
+ * Describes an action.
+ *
+ * @param options - The action's definition and handler.
+ * @returns The action, ready to pass to `createProvider`.
+ * @throws When a schema does not describe an object or `confirmation` is not
+ * a known level, since a definition like that is a defect in the program.
+ */
 export function defineAction<
   Input extends ActionSchema,
   Output extends ActionSchema | undefined = undefined,
@@ -123,13 +166,8 @@ export function defineAction<
       const parsed = await input["~standard"].validate(args);
       if (parsed.issues)
         return errorResult(`Invalid arguments: ${formatIssues(parsed.issues)}`);
-      let value: unknown;
-      try {
-        value = await handler(parsed.value, context);
-      } catch (error) {
-        if (error instanceof ActionError) return errorResult(error.message);
-        throw error;
-      }
+      const value: unknown = await handler(parsed.value, context);
+      if (value instanceof ActionFailure) return errorResult(value.message);
       if (typeof value === "string")
         return { content: [{ type: "text", text: value }] };
       if (output === undefined)
@@ -141,7 +179,11 @@ export function defineAction<
         throw new TypeError(
           `the handler's result does not match the output schema: ${formatIssues(checked.issues)}`,
         );
-      const structuredContent = checked.value as JsonObject;
+      const structuredContent = toJsonValue(checked.value);
+      if (!isJsonObject(structuredContent))
+        throw new TypeError(
+          "the output schema produced a result that is not a JSON object",
+        );
       return {
         content: [{ type: "text", text: JSON.stringify(structuredContent) }],
         structuredContent,
@@ -154,18 +196,18 @@ function toObjectSchema(
   schema: ActionSchema,
   io: "input" | "output",
 ): ObjectSchema {
-  const json: Record<string, unknown> = {
+  const json = toJsonValue({
     $schema: JSON_SCHEMA_DIALECT,
     ...schema["~standard"].jsonSchema[io]({ target: "draft-2020-12" }),
-  };
-  if (json["type"] !== "object")
+  });
+  if (!isObjectSchema(json))
     throw new TypeError(`the ${io} schema must have type "object" at its root`);
   if (json["$schema"] !== JSON_SCHEMA_DIALECT)
     throw new TypeError(`the ${io} schema must use ${JSON_SCHEMA_DIALECT}`);
   const ref = findNonFragmentRef(json);
   if (ref !== undefined)
     throw new TypeError(`the ${io} schema has a $ref outside itself: ${ref}`);
-  return json as ObjectSchema;
+  return json;
 }
 
 function errorResult(text: string): CallToolResult {

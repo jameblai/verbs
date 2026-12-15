@@ -7,14 +7,18 @@ let ajv: Ajv2020 | undefined;
 
 /**
  * Wraps a raw JSON Schema 2020-12 object schema as an {@link ActionSchema},
- * validated with Ajv. `T` is the type the schema describes; it is not checked
- * against the schema.
+ * validated with Ajv.
+ *
+ * @template T - The type the schema describes. It is not checked against the schema.
+ * @param jsonSchema - The schema.
+ * @returns The schema as an {@link ActionSchema}.
+ * @throws When Ajv cannot compile the schema, a defect in the program.
  */
 export function fromJsonSchema<T extends JsonObject = JsonObject>(
   jsonSchema: ObjectSchema,
 ): ActionSchema<T> {
   ajv ??= new Ajv2020({ strict: false, validateFormats: false, logger: false });
-  const validate = ajv.compile(jsonSchema);
+  const validate = ajv.compile<T>(jsonSchema);
   ajv.removeSchema(jsonSchema);
   const convert = ({ target }: StandardJSONSchemaV1.Options): ObjectSchema => {
     if (target !== "draft-2020-12")
@@ -27,7 +31,7 @@ export function fromJsonSchema<T extends JsonObject = JsonObject>(
       vendor: "verbs",
       validate: (value) =>
         validate(value)
-          ? { value: value as T }
+          ? { value }
           : {
               issues: (validate.errors ?? []).map((error) => ({
                 message: error.message ?? "is invalid",

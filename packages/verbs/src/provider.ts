@@ -1,8 +1,4 @@
-import {
-  appIdToObjectPath,
-  isPlainObject,
-  isValidActionName,
-} from "./actions.ts";
+import { appIdToObjectPath, isValidActionName, parseAppId } from "./actions.ts";
 import {
   BROKER_BUS_NAME,
   BROKER_INTERFACE,
@@ -14,23 +10,35 @@ import {
 } from "./constants.ts";
 import {
   callBusDaemon,
+  callBusDaemonFor,
   callMethod,
   MessageType,
   NameOwnerWatcher,
   openBus,
+  parseBody,
   replyError,
   replyReturn,
   Variant,
+  vardictString,
+  type Body,
   type BusOptions,
   type DBusMessage,
-  type VariantValue,
 } from "./dbus.ts";
 import type { Action } from "./define-action.ts";
+import {
+  ActionListTooLarge,
+  InvalidActionNames,
+  NameTaken,
+  ResultTooLarge,
+  type BusFailed,
+  type InvalidAppId,
+} from "./errors.ts";
 import { INTROSPECTION_XML } from "./introspection.ts";
-import { utf8Length } from "./json.ts";
+import { isJsonObject, parseJson, utf8Length } from "./json.ts";
+import { err, ok, type Result } from "./result.ts";
 
 /** Actions keyed by action name. */
-export type Actions = Record<string, Action>;
+export type Actions = Readonly<Record<string, Action>>;
 
 /** Options for {@link createProvider}. */
 export interface ProviderOptions extends BusOptions {
@@ -40,26 +48,41 @@ export interface ProviderOptions extends BusOptions {
    * application whose toolkit already owns the app ID on another connection,
    * such as a GApplication, cannot use this library.
    */
-  appId: string;
-  actions: Actions;
+  readonly appId: string;
+  /** The actions to offer. */
+  readonly actions: Actions;
   /**
-   * Called with errors thrown by handlers and results that could not be sent,
-   * with the action's name, and with errors on the bus connection, without one.
+   * Called with errors thrown by handlers, which are defects, and with
+   * results that could not be sent, such as a {@link ResultTooLarge}, with the
+   * action's name; and with errors on the bus connection, without one.
    */
-  onError?: (error: unknown, action?: string) => void;
+  readonly onError?: (error: unknown, action?: string) => void;
 }
+
+/** Failures of {@link Provider.setActions}. */
+export type SetActionsError = InvalidActionNames | ActionListTooLarge;
+
+/** Failures of {@link createProvider}. */
+export type CreateProviderError =
+  | InvalidAppId
+  | InvalidActionNames
+  | ActionListTooLarge
+  | NameTaken
+  | BusFailed;
 
 /** A running provider. */
 export interface Provider extends AsyncDisposable {
+  /** The app ID the provider owns. */
   readonly appId: string;
   /** Where the provider interface is exported: the app ID's `org.freedesktop.Application` path. */
   readonly objectPath: string;
   /**
    * Replaces every action, for example when a feature is turned on, and
-   * tells the broker. Throws, keeping the old actions, if a name is invalid
-   * or the list is over 4 MiB of JSON.
+   * tells the broker. On failure the old actions stay.
+   *
+   * @param actions - The new actions.
    */
-  setActions(actions: Actions): Promise<void>;
+  setActions(actions: Actions): Promise<Result<void, SetActionsError>>;
   /** Releases the app ID and disconnects. */
   close(): Promise<void>;
 }
@@ -67,40 +90,52 @@ export interface Provider extends AsyncDisposable {
 const NAME_FLAG_DO_NOT_QUEUE = 4;
 const REQUEST_NAME_PRIMARY_OWNER = 1;
 
-function load(newActions: Actions): {
-  actions: Map<string, Action>;
-  json: string;
-} {
+interface LoadedActions {
+  readonly actions: ReadonlyMap<string, Action>;
+  readonly json: string;
+}
+
+function loadActions(
+  newActions: Actions,
+): Result<LoadedActions, SetActionsError> {
   const actions = new Map(Object.entries(newActions));
   const bad = [...actions.keys()].filter((name) => !isValidActionName(name));
-  if (bad.length > 0)
-    throw new TypeError(
-      `invalid action names: ${bad.map((name) => JSON.stringify(name)).join(", ")}`,
-    );
+  if (bad.length > 0) return err(new InvalidActionNames(bad));
   const json = JSON.stringify(
     [...actions].map(([name, action]) => ({ name, ...action.definition })),
   );
-  if (utf8Length(json) > Limits.actionListBytes)
-    throw new TypeError(
-      `the action list is over ${Limits.actionListBytes} bytes of JSON`,
-    );
-  return { actions, json };
+  const bytes = utf8Length(json);
+  if (bytes > Limits.actionListBytes)
+    return err(new ActionListTooLarge(bytes, Limits.actionListBytes));
+  return ok({ actions, json });
 }
+
 /**
  * Starts a provider: connects to the session bus, exports
  * `nz.blair.VerbsProvider1` and then takes the app ID as a bus name, so the
  * broker sees the provider only once it can answer.
+ *
+ * @param options - The app ID, actions, bus address and error callback.
+ * @returns The running provider.
  */
 export async function createProvider(
   options: ProviderOptions,
-): Promise<Provider> {
-  const { appId, onError } = options;
+): Promise<Result<Provider, CreateProviderError>> {
+  const { onError } = options;
+  const parsedAppId = parseAppId(options.appId);
+  if (parsedAppId._tag === "err") return parsedAppId;
+  const appId = parsedAppId.value;
   const objectPath = appIdToObjectPath(appId);
+  const loaded = loadActions(options.actions);
+  if (loaded._tag === "err") return loaded;
+  let current = loaded.value;
 
-  let current = load(options.actions);
+  const opened = await openBus(options);
+  if (opened._tag === "err") return opened;
+  const bus = opened.value;
   let lifetime = new AbortController();
   let closed = false;
-  const bus = await openBus(options);
+  let busLost = false;
   const broker = new NameOwnerWatcher(bus, BROKER_BUS_NAME, (_owner, old) => {
     if (old === "") return;
     lifetime.abort();
@@ -113,13 +148,10 @@ export async function createProvider(
     } catch {}
   };
 
-  async function invoke(msg: DBusMessage): Promise<void> {
-    const [, name, rawArguments, context] = msg.body as [
-      string,
-      string,
-      string,
-      Record<string, VariantValue>,
-    ];
+  async function invoke(
+    msg: DBusMessage,
+    [, name, rawArguments, context]: Body<"sssa{sv}">,
+  ): Promise<void> {
     const action = current.actions.get(name);
     if (!action)
       return replyError(
@@ -128,39 +160,97 @@ export async function createProvider(
         DBusErrorName.InvalidArgs,
         `unknown action ${JSON.stringify(name)}`,
       );
-    let args: unknown;
-    try {
-      args = JSON.parse(rawArguments);
-    } catch {}
-    if (!isPlainObject(args))
+    const args = parseJson(rawArguments);
+    if (!isJsonObject(args))
       return replyError(
         bus,
         msg,
         DBusErrorName.InvalidArgs,
         "arguments must be a JSON object",
       );
-    const callerAppId = context["caller_app_id"]?.value;
-    const activationToken = context["activation_token"]?.value;
+    let result: string;
     try {
-      const result = JSON.stringify(
+      result = JSON.stringify(
         await action.run(args, {
-          callerAppId: typeof callerAppId === "string" ? callerAppId : "",
-          activationToken:
-            typeof activationToken === "string" ? activationToken : undefined,
+          callerAppId: vardictString(context, "caller_app_id") ?? "",
+          activationToken: vardictString(context, "activation_token"),
           rawArguments,
           signal: lifetime.signal,
         }),
       );
-      if (utf8Length(result) > Limits.resultBytes)
-        throw new RangeError(
-          `the result is over ${Limits.resultBytes} bytes of JSON`,
-        );
-      replyReturn(bus, msg, "s", [result]);
     } catch (error) {
       reportError(error, name);
-      replyError(bus, msg, DBusErrorName.Failed, "the action failed");
+      return replyError(bus, msg, DBusErrorName.Failed, "the action failed");
     }
+    const bytes = utf8Length(result);
+    if (bytes > Limits.resultBytes) {
+      reportError(new ResultTooLarge(name, bytes, Limits.resultBytes), name);
+      return replyError(bus, msg, DBusErrorName.Failed, "the action failed");
+    }
+    replyReturn(bus, msg, "s", [result]);
   }
+
+  const handleProviderCall = (msg: DBusMessage): void => {
+    const { member } = msg;
+    const signature = msg.signature ?? "";
+    if (broker.owner === "" || msg.sender !== broker.owner)
+      return replyError(
+        bus,
+        msg,
+        DBusErrorName.AccessDenied,
+        `only the owner of ${BROKER_BUS_NAME} may call ${PROVIDER_INTERFACE}`,
+      );
+    const listOptions = member === "ListActions" && parseBody(msg, "a{sv}");
+    if (listOptions) return replyReturn(bus, msg, "s", [current.json]);
+    const invokeBody = member === "Invoke" && parseBody(msg, "sssa{sv}");
+    if (invokeBody) {
+      invoke(msg, invokeBody).catch((error: unknown) =>
+        reportError(error, invokeBody[1]),
+      );
+      return;
+    }
+    replyError(
+      bus,
+      msg,
+      DBusErrorName.UnknownMethod,
+      `no method ${member} with signature "${signature}"`,
+    );
+  };
+
+  const handlePropertiesCall = (msg: DBusMessage): boolean => {
+    if (msg.member === "GetAll") {
+      const body = parseBody(msg, "s");
+      if (!body || body[0] !== PROVIDER_INTERFACE) return false;
+      replyReturn(bus, msg, "a{sv}", [
+        { version: new Variant("u", INTERFACE_VERSION) },
+      ]);
+      return true;
+    }
+    const body =
+      msg.member === "Get"
+        ? parseBody(msg, "ss")
+        : msg.member === "Set"
+          ? parseBody(msg, "ssv")
+          : undefined;
+    if (!body || body[0] !== PROVIDER_INTERFACE) return false;
+    if (body[1] !== "version")
+      replyError(
+        bus,
+        msg,
+        DBusErrorName.UnknownProperty,
+        `no property ${body[1]}`,
+      );
+    else if (msg.member === "Get")
+      replyReturn(bus, msg, "v", [new Variant("u", INTERFACE_VERSION)]);
+    else
+      replyError(
+        bus,
+        msg,
+        DBusErrorName.PropertyReadOnly,
+        "version is read-only",
+      );
+    return true;
+  };
 
   const handler = (msg: DBusMessage): boolean => {
     if (
@@ -169,70 +259,25 @@ export async function createProvider(
       msg.path !== objectPath
     )
       return false;
-    const { interface: iface, member, body } = msg;
-    const signature = msg.signature ?? "";
-
+    const { interface: iface, member } = msg;
     if (
       iface === PROVIDER_INTERFACE ||
       (!iface && (member === "ListActions" || member === "Invoke"))
     ) {
-      if (broker.owner === "" || msg.sender !== broker.owner) {
-        replyError(
-          bus,
-          msg,
-          DBusErrorName.AccessDenied,
-          `only the owner of ${BROKER_BUS_NAME} may call ${PROVIDER_INTERFACE}`,
-        );
-      } else if (member === "ListActions" && signature === "a{sv}") {
-        replyReturn(bus, msg, "s", [current.json]);
-      } else if (member === "Invoke" && signature === "sssa{sv}") {
-        invoke(msg).catch((error: unknown) =>
-          reportError(error, String(msg.body[1])),
-        );
-      } else {
-        replyError(
-          bus,
-          msg,
-          DBusErrorName.UnknownMethod,
-          `no method ${member} with signature "${signature}"`,
-        );
-      }
-    } else if (
+      handleProviderCall(msg);
+      return true;
+    }
+    if (
       iface === "org.freedesktop.DBus.Introspectable" &&
       member === "Introspect" &&
-      signature === ""
+      parseBody(msg, "")
     ) {
       replyReturn(bus, msg, "s", [INTROSPECTION_XML]);
-    } else if (
-      iface === "org.freedesktop.DBus.Properties" &&
-      body[0] === PROVIDER_INTERFACE
-    ) {
-      const call = `${member}(${signature})`;
-      if (call === "GetAll(s)")
-        replyReturn(bus, msg, "a{sv}", [
-          { version: new Variant("u", INTERFACE_VERSION) },
-        ]);
-      else if (call !== "Get(ss)" && call !== "Set(ssv)") return false;
-      else if (body[1] !== "version")
-        replyError(
-          bus,
-          msg,
-          DBusErrorName.UnknownProperty,
-          `no property ${String(body[1])}`,
-        );
-      else if (member === "Get")
-        replyReturn(bus, msg, "v", [new Variant("u", INTERFACE_VERSION)]);
-      else
-        replyError(
-          bus,
-          msg,
-          DBusErrorName.PropertyReadOnly,
-          "version is read-only",
-        );
-    } else {
-      return false;
+      return true;
     }
-    return true;
+    return (
+      iface === "org.freedesktop.DBus.Properties" && handlePropertiesCall(msg)
+    );
   };
 
   async function close(): Promise<void> {
@@ -240,45 +285,52 @@ export async function createProvider(
     closed = true;
     lifetime.abort();
     bus.removeMethodHandler(handler);
-    await callBusDaemon(bus, "ReleaseName", "s", [appId]).catch(
-      () => undefined,
-    );
+    if (!busLost) await callBusDaemon(bus, "ReleaseName", "s", [appId]);
     bus.disconnect();
   }
 
-  bus.on("error", (error: unknown) => reportError(error));
+  bus.on("error", (error: unknown) => {
+    busLost = true;
+    reportError(error);
+  });
   bus.addMethodHandler(handler);
-  try {
-    await broker.start();
-    const [code] = (
-      await callBusDaemon(bus, "RequestName", "su", [
-        appId,
-        NAME_FLAG_DO_NOT_QUEUE,
-      ])
-    ).body;
-    if (code !== REQUEST_NAME_PRIMARY_OWNER)
-      throw new Error(
-        `cannot own ${appId}: the name is owned by another connection`,
-      );
-  } catch (error) {
+  const watching = await broker.start();
+  if (watching._tag === "err") {
     await close();
-    throw error;
+    return watching;
+  }
+  const requested = await callBusDaemonFor(
+    bus,
+    "RequestName",
+    "su",
+    [appId, NAME_FLAG_DO_NOT_QUEUE],
+    "u",
+  );
+  if (
+    requested._tag === "err" ||
+    requested.value[0] !== REQUEST_NAME_PRIMARY_OWNER
+  ) {
+    await close();
+    return requested._tag === "err" ? requested : err(new NameTaken(appId));
   }
 
-  return {
+  return ok({
     appId,
     objectPath,
     async setActions(actions) {
-      current = load(actions);
-      if (closed || broker.owner === "") return;
-      await callMethod(bus, {
-        destination: broker.owner,
-        path: BROKER_OBJECT_PATH,
-        interface: BROKER_INTERFACE,
-        member: "NotifyActionsChanged",
-      }).catch(() => undefined);
+      const next = loadActions(actions);
+      if (next._tag === "err") return next;
+      current = next.value;
+      if (!closed && !busLost && broker.owner !== "")
+        await callMethod(bus, {
+          destination: broker.owner,
+          path: BROKER_OBJECT_PATH,
+          interface: BROKER_INTERFACE,
+          member: "NotifyActionsChanged",
+        });
+      return ok();
     },
     close,
     [Symbol.asyncDispose]: close,
-  };
+  });
 }

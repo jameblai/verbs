@@ -2,7 +2,7 @@ import { describe } from "bun:test";
 import { createServer, connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appIdToObjectPath } from "../src/actions.ts";
+import { appIdToObjectPath, parseAppId } from "../src/actions.ts";
 import {
   BROKER_BUS_NAME,
   BROKER_INTERFACE,
@@ -10,8 +10,6 @@ import {
   PROVIDER_INTERFACE,
 } from "../src/constants.ts";
 import {
-  callBusDaemon,
-  callMethod,
   Message,
   MessageType,
   openBus,
@@ -20,22 +18,65 @@ import {
   Variant,
   type Bus,
   type DBusMessage,
+  type MethodCall,
 } from "../src/dbus.ts";
+import type { Result } from "../src/result.ts";
+
+/** Returns the value of an ok result and throws the error of a failed one. */
+export function unwrap<T, E>(result: Result<T, E>): T {
+  if (result._tag === "err") throw result.error;
+  return result.value;
+}
+
+/** Returns the error of a failed result and throws for an ok one. */
+export function unwrapErr<T, E>(result: Result<T, E>): E {
+  if (result._tag === "ok")
+    throw new Error(`expected an error, got ${JSON.stringify(result.value)}`);
+  return result.error;
+}
+
+/** Calls a method and rejects with the DBusError for an error reply, as dbus-next does. */
+export async function rawCall(
+  bus: Bus,
+  { signature, body, ...call }: MethodCall,
+): Promise<DBusMessage> {
+  const reply = await bus.call(
+    new Message({
+      ...call,
+      ...(signature ? { signature, body: [...(body ?? [])] } : {}),
+    }),
+  );
+  if (!reply) throw new Error("no reply");
+  return reply;
+}
+
+export const rawDaemon = (
+  bus: Bus,
+  member: string,
+  signature = "",
+  body: unknown[] = [],
+): Promise<DBusMessage> =>
+  rawCall(bus, {
+    destination: "org.freedesktop.DBus",
+    path: "/org/freedesktop/DBus",
+    interface: "org.freedesktop.DBus",
+    member,
+    signature,
+    body,
+  });
 
 /** D-Bus tests run only inside `bun run test:dbus`, which sets VERBS_DBUS_TESTS=1, never against a real session. */
 export const describeDBus =
   process.env["VERBS_DBUS_TESTS"] === "1" ? describe : describe.skip;
 
-export const newBus = (): Promise<Bus> => openBus({});
+export const newBus = async (): Promise<Bus> => unwrap(await openBus({}));
 
 export async function releaseName(bus: Bus, name: string): Promise<void> {
-  await callBusDaemon(bus, "ReleaseName", "s", [name]);
+  await rawDaemon(bus, "ReleaseName", "s", [name]);
 }
 
 export async function nameOwner(bus: Bus, name: string): Promise<string> {
-  return String(
-    (await callBusDaemon(bus, "GetNameOwner", "s", [name])).body[0],
-  );
+  return String((await rawDaemon(bus, "GetNameOwner", "s", [name])).body[0]);
 }
 
 export function sendBrokerSignal(
@@ -117,7 +158,7 @@ export class FakeBroker {
       else replyReturn(broker.bus, msg);
       return true;
     });
-    const reply = await callBusDaemon(broker.bus, "RequestName", "su", [
+    const reply = await rawDaemon(broker.bus, "RequestName", "su", [
       BROKER_BUS_NAME,
       4,
     ]);
@@ -162,7 +203,7 @@ export class FakeBroker {
     signature: string,
     body: unknown[],
   ): Promise<DBusMessage> {
-    return callMethod(this.bus, {
+    return rawCall(this.bus, {
       destination,
       path,
       interface: PROVIDER_INTERFACE,
@@ -183,7 +224,7 @@ export class FakeBroker {
         };
         const reply = await this.callProvider(
           owner,
-          appIdToObjectPath(appId!),
+          appIdToObjectPath(unwrap(parseAppId(appId!))),
           "Invoke",
           "sssa{sv}",
           ["call-1", action, args, context],

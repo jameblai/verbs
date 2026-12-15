@@ -1,27 +1,58 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { isPlainObject } from "./actions.ts";
+import { parseActionList, parseAppId } from "./actions.ts";
 import {
   BROKER_BUS_NAME,
   BROKER_INTERFACE,
   BROKER_OBJECT_PATH,
+  DBusErrorName,
   FinishedStatus,
 } from "./constants.ts";
 import {
-  callBusDaemon,
+  callBusDaemonFor,
   callMethod,
-  DBusError,
   MessageType,
   NameOwnerWatcher,
   openBus,
+  parseBody,
   Variant,
+  vardictBoolean,
+  vardictString,
+  type Body,
+  type BodySignature,
   type Bus,
   type BusOptions,
   type DBusMessage,
+  type Vardict,
   type VariantValue,
 } from "./dbus.ts";
-import { VerbsDBusError, VerbsRequestError } from "./errors.ts";
-import type { ActionDefinition, CallToolResult, JsonObject } from "./types.ts";
+import {
+  AccessDenied,
+  BrokerError,
+  BrokerGone,
+  BusFailed,
+  Cancelled,
+  ClientClosed,
+  Denied,
+  InvalidArgs,
+  InvalidReply,
+  LimitsExceeded,
+  NameRejected,
+  NotRunning,
+  PromptUnavailable,
+  RequestFailed,
+  type BrokerMethod,
+  type InvalidAppId,
+  type RequestMethod,
+} from "./errors.ts";
+import { isJsonObject, parseJson } from "./json.ts";
+import { err, ok, type Result } from "./result.ts";
+import type {
+  ActionDefinition,
+  CallToolResult,
+  ContentBlock,
+  JsonObject,
+} from "./types.ts";
 
 /** Options for {@link connectClient}. */
 export interface ClientOptions extends BusOptions {
@@ -30,41 +61,43 @@ export interface ClientOptions extends BusOptions {
    * restarts. Unsandboxed clients that do not run in a systemd unit of their
    * own, such as command-line tools, should set it. Sandboxed clients must not.
    */
-  name?: string;
+  readonly name?: string;
 }
 
 /** A provider as listed by `ListApps` (Section 6.4). */
 export interface AppInfo {
-  appId: string;
-  /** Display name from the desktop file. */
-  name: string;
-  icon: string | undefined;
+  /** The provider's app ID. */
+  readonly appId: string;
+  /** Display name from the desktop file, or the app ID when there is none. */
+  readonly name: string;
+  /** Icon name from the desktop file, if any. */
+  readonly icon: string | undefined;
   /** Whether this client is connected to the provider. */
-  connected: boolean;
+  readonly connected: boolean;
   /** Undefined when the broker does not tell this client. */
-  running: boolean | undefined;
+  readonly running: boolean | undefined;
   /** Whether new or less strict actions are waiting for approval. Undefined when the broker does not tell this client. */
-  pending: boolean | undefined;
+  readonly pending: boolean | undefined;
 }
 
 /** Options for {@link Client.requestConnection}. */
 export interface RequestConnectionOptions {
   /** Why the client wants to connect, shown as the client's claim. At most 256 characters. */
-  reason?: string;
+  readonly reason?: string;
   /** Activation token for the prompt window. */
-  activationToken?: string;
-  /** Aborting sends `Cancel` and rejects with reason `cancelled`. */
-  signal?: AbortSignal;
+  readonly activationToken?: string;
+  /** Aborting sends `Cancel` and ends the request with {@link Cancelled}. */
+  readonly signal?: AbortSignal;
 }
 
 /** Options for {@link Client.invoke}. */
 export interface InvokeOptions {
   /** Why the client calls the action, shown in an `always` prompt as the client's claim. At most 256 characters. */
-  reason?: string;
+  readonly reason?: string;
   /** Activation token, passed only to the provider so it can raise a window. */
-  activationToken?: string;
-  /** Aborting sends `Cancel` and rejects with reason `cancelled`. */
-  signal?: AbortSignal;
+  readonly activationToken?: string;
+  /** Aborting sends `Cancel` and ends the request with {@link Cancelled}. */
+  readonly signal?: AbortSignal;
 }
 
 /** Events emitted by {@link Client}. */
@@ -73,94 +106,254 @@ export interface ClientEvents {
   actionsChanged: [appId: string];
   /** A connection was created or revoked. */
   connectionChanged: [appId: string, connected: boolean];
-  /** The broker's unique name changed; `""` while it is not running. Open requests have failed. */
+  /** The broker's unique name changed; `""` while it is not running. Open requests have ended with {@link BrokerGone}. */
   brokerChanged: [owner: string];
 }
+
+/** Failures any call to the broker can end with. */
+export type BrokerFailure =
+  | BusFailed
+  | BrokerGone
+  | BrokerError
+  | InvalidReply
+  | ClientClosed
+  | NameRejected;
+
+/** How a request can end other than in success (Section 9.2). */
+export type RequestOutcomeError =
+  Denied | NotRunning | PromptUnavailable | Cancelled | RequestFailed;
+
+/** Failures of {@link connectClient}. */
+export type ConnectClientError =
+  | InvalidAppId
+  | BusFailed
+  | BrokerGone
+  | BrokerError
+  | InvalidReply
+  | NameRejected;
+
+/** Failures of {@link Client.listApps}. */
+export type ListAppsError = BrokerFailure | AccessDenied;
+
+/** Failures of {@link Client.disconnect}. */
+export type DisconnectError = BrokerFailure | AccessDenied | InvalidAppId;
+
+/** Failures of {@link Client.listActions}. */
+export type ListActionsError = BrokerFailure | AccessDenied | InvalidAppId;
+
+/** Failures of {@link Client.requestConnection}. */
+export type RequestConnectionError =
+  | BrokerFailure
+  | AccessDenied
+  | InvalidAppId
+  | InvalidArgs
+  | LimitsExceeded
+  | RequestOutcomeError;
+
+/** Failures of {@link Client.invoke}. */
+export type InvokeError =
+  | BrokerFailure
+  | AccessDenied
+  | InvalidAppId
+  | InvalidArgs
+  | LimitsExceeded
+  | RequestOutcomeError;
 
 /** A connection to the Verbs broker. */
 export interface Client extends AsyncDisposable {
   /** Unique name of the broker, or `""` while it is not running. */
   readonly brokerOwner: string;
-  /** Lists installed providers. */
-  listApps(): Promise<AppInfo[]>;
+  /**
+   * Lists installed providers.
+   *
+   * @returns The providers, or why the broker could not list them.
+   */
+  listApps(): Promise<Result<AppInfo[], ListAppsError>>;
   /**
    * Asks the user to connect this client to a provider, or, with an empty
-   * app ID, to pick a provider. Resolves with the connected provider's app
-   * ID once connected; rejects with {@link VerbsRequestError} otherwise.
+   * app ID, to pick a provider.
+   *
+   * @param appId - The provider's app ID, or `""` to let the user choose.
+   * @param options - Reason, activation token and abort signal.
+   * @returns The connected provider's app ID once connected.
    */
   requestConnection(
     appId: string,
     options?: RequestConnectionOptions,
-  ): Promise<{ appId: string }>;
-  /** Removes this client's connection to a provider, if any. */
-  disconnect(appId: string): Promise<void>;
-  /** The approved action definitions of a connected provider; empty while it is not running. */
-  listActions(appId: string): Promise<ActionDefinition[]>;
+  ): Promise<Result<string, RequestConnectionError>>;
   /**
-   * Calls an action and resolves with its result, which may have
-   * `isError: true`. `args` is an object, or a JSON string sent unchanged to
-   * keep big numbers exact. Rejects with {@link VerbsDBusError} if the broker
-   * refuses the call and {@link VerbsRequestError} if the request fails.
+   * Removes this client's connection to a provider, if any.
+   *
+   * @param appId - The provider's app ID.
+   */
+  disconnect(appId: string): Promise<Result<void, DisconnectError>>;
+  /**
+   * Lists the approved action definitions of a connected provider; empty
+   * while it is not running.
+   *
+   * @param appId - The provider's app ID.
+   */
+  listActions(
+    appId: string,
+  ): Promise<Result<ActionDefinition[], ListActionsError>>;
+  /**
+   * Calls an action. A result with `isError: true`, from an action that ran
+   * but failed, is a success.
+   *
+   * @param appId - The provider's app ID.
+   * @param action - The action's name.
+   * @param args - An object, or a JSON string sent unchanged to keep big numbers exact.
+   * @param options - Reason, activation token and abort signal.
+   * @returns The action's result.
    */
   invoke(
     appId: string,
     action: string,
     args?: JsonObject | string,
     options?: InvokeOptions,
-  ): Promise<CallToolResult>;
+  ): Promise<Result<CallToolResult, InvokeError>>;
+  /** Adds a listener for one of the {@link ClientEvents}. */
   on<E extends keyof ClientEvents>(
     event: E,
     listener: (...args: ClientEvents[E]) => void,
   ): this;
+  /** Removes a listener added with {@link Client.on}. */
   off<E extends keyof ClientEvents>(
     event: E,
     listener: (...args: ClientEvents[E]) => void,
   ): this;
-  /** Fails open requests and disconnects. */
+  /** Ends open requests with {@link ClientClosed} and disconnects. */
   close(): Promise<void>;
 }
 
-type Results = Record<string, VariantValue>;
-
 const SIGNAL_RULE = `type='signal',sender='${BROKER_BUS_NAME}',path='${BROKER_OBJECT_PATH}',interface='${BROKER_INTERFACE}'`;
 
-function valueOf<T>(
-  dict: Results,
-  key: string,
-  type: "string" | "boolean",
-): T | undefined {
-  const value: unknown = dict[key]?.value;
-  return typeof value === type ? (value as T) : undefined;
+type CallError =
+  | AccessDenied
+  | InvalidArgs
+  | LimitsExceeded
+  | BrokerGone
+  | BrokerError
+  | InvalidReply
+  | BusFailed;
+
+type NameError =
+  NameRejected | BrokerGone | BrokerError | InvalidReply | BusFailed;
+
+type PendingError =
+  RequestOutcomeError | InvalidReply | BrokerGone | BusFailed | ClientClosed;
+
+interface PendingRequest {
+  readonly method: RequestMethod;
+  readonly settle: (outcome: Result<Vardict, PendingError>) => void;
 }
 
-const requestFailed = (reason: string, message: string): VerbsRequestError =>
-  new VerbsRequestError(FinishedStatus.Other, reason, message);
+const BROKER_GONE_ERRORS: ReadonlyMap<string, BrokerGone["reason"]> = new Map([
+  ["org.freedesktop.DBus.Error.ServiceUnknown", "not-running"],
+  ["org.freedesktop.DBus.Error.NameHasNoOwner", "not-running"],
+  ["org.freedesktop.DBus.Error.NoReply", "exited"],
+]);
+
+function brokerErrorFor(
+  method: BrokerMethod,
+  name: string,
+  text: string,
+): CallError {
+  const gone =
+    BROKER_GONE_ERRORS.get(name) ??
+    (name.startsWith("org.freedesktop.DBus.Error.Spawn.")
+      ? "not-running"
+      : undefined);
+  if (gone !== undefined)
+    return new BrokerGone(gone, new BrokerError(method, name, text));
+  if (method === "RequestConnection" || method === "Invoke") {
+    if (name === DBusErrorName.InvalidArgs)
+      return new InvalidArgs(method, text);
+    if (name === DBusErrorName.LimitsExceeded)
+      return new LimitsExceeded(method, text);
+  }
+  if (name === DBusErrorName.AccessDenied)
+    return new AccessDenied(method, text);
+  return new BrokerError(method, name, text);
+}
+
+function withoutRequestErrors(
+  error: CallError | NameError | ClientClosed,
+): Exclude<CallError | NameError | ClientClosed, InvalidArgs | LimitsExceeded> {
+  return error._tag === "InvalidArgs" || error._tag === "LimitsExceeded"
+    ? new BrokerError(error.method, DBusErrorName[error._tag], error.text)
+    : error;
+}
+
+function finishedOutcome(
+  method: RequestMethod,
+  status: number,
+  results: Vardict,
+): Result<Vardict, RequestOutcomeError | InvalidReply> {
+  if (status === FinishedStatus.Success) return ok(results);
+  if (status === FinishedStatus.Denied) return err(new Denied(method));
+  if (status !== FinishedStatus.Other)
+    return err(new InvalidReply(method, `unknown Finished status ${status}`));
+  const reason = vardictString(results, "reason") ?? "failed";
+  const message = vardictString(results, "error_message");
+  switch (reason) {
+    case "not_running":
+      return err(new NotRunning(method, message));
+    case "prompt_unavailable":
+      return err(new PromptUnavailable(method, message));
+    case "cancelled":
+      return err(new Cancelled(method, message));
+    default:
+      return err(new RequestFailed(method, reason, message));
+  }
+}
+
+function parseCallToolResult(
+  text: string | undefined,
+): CallToolResult | undefined {
+  const value = text === undefined ? undefined : parseJson(text);
+  if (!isJsonObject(value)) return undefined;
+  const { content, structuredContent, isError } = value;
+  if (!Array.isArray(content)) return undefined;
+  const blocks: ContentBlock[] = [];
+  for (const block of content) {
+    if (!isJsonObject(block)) return undefined;
+    const { type } = block;
+    if (typeof type !== "string") return undefined;
+    blocks.push({ ...block, type });
+  }
+  if (structuredContent !== undefined && !isJsonObject(structuredContent))
+    return undefined;
+  if (isError !== undefined && typeof isError !== "boolean") return undefined;
+  return {
+    ...value,
+    content: blocks,
+    ...(structuredContent !== undefined && { structuredContent }),
+    ...(isError !== undefined && { isError }),
+  };
+}
 
 class ClientImpl extends EventEmitter implements Client {
   readonly #bus: Bus;
   readonly #name: string | undefined;
   readonly #broker: NameOwnerWatcher;
-  readonly #pending = new Map<
-    string,
-    { resolve(results: Results): void; reject(error: Error): void }
-  >();
+  readonly #pending = new Map<string, PendingRequest>();
   #nameAcceptedBy = "";
-  #nameInFlight: Promise<void> | undefined;
+  #nameInFlight: Promise<Result<void, NameError>> | undefined;
   #closed = false;
+  #busFailure: BusFailed | undefined;
 
   constructor(bus: Bus, name: string | undefined) {
     super();
     this.#bus = bus;
     this.#name = name;
-    bus.on("error", (error: unknown) =>
-      this.#failAll(requestFailed("failed", `bus error: ${String(error)}`)),
-    );
+    bus.on("error", (error: unknown) => {
+      this.#busFailure ??= new BusFailed("the connection", error);
+      this.#failAll(this.#busFailure);
+    });
     this.#broker = new NameOwnerWatcher(bus, BROKER_BUS_NAME, (owner, old) => {
       // Section 3: a new broker owner fails open requests, but requests sent while none ran are held by the next owner.
-      if (old !== "")
-        this.#failAll(
-          requestFailed("failed", "the broker restarted or exited"),
-        );
+      if (old !== "") this.#failAll(new BrokerGone("exited"));
       this.emit("brokerChanged", owner);
     });
   }
@@ -176,54 +369,76 @@ class ClientImpl extends EventEmitter implements Client {
       msg.sender !== this.#broker.owner ||
       msg.path !== BROKER_OBJECT_PATH ||
       msg.interface !== BROKER_INTERFACE
-    ) {
+    )
       return;
-    }
-    const { member, signature, body } = msg;
-    if (member === "Finished" && signature === "sua{sv}") {
-      const [requestId, status, results] = body as [string, number, Results];
+    if (msg.member === "Finished") {
+      const body = parseBody(msg, "sua{sv}");
+      if (!body) return;
+      const [requestId, status, results] = body;
       const pending = this.#pending.get(requestId);
       if (!pending) return;
       this.#pending.delete(requestId);
-      if (status === FinishedStatus.Success) return pending.resolve(results);
-      pending.reject(
-        new VerbsRequestError(
-          status,
-          valueOf(results, "reason", "string"),
-          valueOf(results, "error_message", "string"),
-        ),
-      );
-    } else if (member === "ActionsChanged" && signature === "s") {
-      this.emit("actionsChanged", body[0]);
-    } else if (member === "ConnectionChanged" && signature === "sb") {
-      this.emit("connectionChanged", body[0], body[1]);
+      pending.settle(finishedOutcome(pending.method, status, results));
+    } else if (msg.member === "ActionsChanged") {
+      const body = parseBody(msg, "s");
+      if (body) this.emit("actionsChanged", body[0]);
+    } else if (msg.member === "ConnectionChanged") {
+      const body = parseBody(msg, "sb");
+      if (body) this.emit("connectionChanged", body[0], body[1]);
     }
   };
 
   // Section 9.1: subscribe before the first request, as the broker sends signals only to subscribers.
-  async start(): Promise<void> {
+  async start(): Promise<Result<void, ConnectClientError>> {
     this.#bus.on("message", this.#onMessage);
-    await callBusDaemon(this.#bus, "AddMatch", "s", [SIGNAL_RULE]);
-    await this.#broker.start();
-    await this.#ensureName();
+    const added = await callBusDaemonFor(
+      this.#bus,
+      "AddMatch",
+      "s",
+      [SIGNAL_RULE],
+      "",
+    );
+    if (added._tag === "err") return added;
+    const watching = await this.#broker.start();
+    if (watching._tag === "err") return watching;
+    return this.#ensureName();
   }
 
-  #failAll(error: Error): void {
+  #failAll(error: PendingError): void {
     const pending = [...this.#pending.values()];
     this.#pending.clear();
-    for (const p of pending) p.reject(error);
+    for (const { settle } of pending) settle(err(error));
   }
 
-  #ensureName(): Promise<void> {
+  #ensureName(): Promise<Result<void, NameError>> {
+    const name = this.#name;
     if (
-      this.#name === undefined ||
+      name === undefined ||
       (this.#nameAcceptedBy !== "" &&
         this.#nameAcceptedBy === this.#broker.owner)
     )
-      return Promise.resolve();
-    this.#nameInFlight ??= this.#callBroker("SetName", "s", [this.#name])
-      .then((reply) => {
-        this.#nameAcceptedBy = reply.sender;
+      return Promise.resolve(ok());
+    this.#nameInFlight ??= this.#callBroker("SetName", "s", [name], "")
+      .then((reply): Result<void, NameError> => {
+        if (reply._tag === "ok") {
+          this.#nameAcceptedBy = reply.value.sender;
+          return ok();
+        }
+        const error = reply.error;
+        if (error._tag === "InvalidArgs" || error._tag === "LimitsExceeded")
+          return err(
+            new BrokerError("SetName", DBusErrorName[error._tag], error.text),
+          );
+        if (error._tag === "AccessDenied")
+          return err(
+            new NameRejected(name, DBusErrorName.AccessDenied, error.text),
+          );
+        if (
+          error._tag === "BrokerError" &&
+          error.dbusName === DBusErrorName.InvalidArgs
+        )
+          return err(new NameRejected(name, error.dbusName, error.text));
+        return err(error);
       })
       .finally(() => {
         this.#nameInFlight = undefined;
@@ -231,69 +446,91 @@ class ClientImpl extends EventEmitter implements Client {
     return this.#nameInFlight;
   }
 
-  async #callBroker(
-    member: string,
+  async #callBroker<S extends BodySignature>(
+    method: BrokerMethod,
     signature: string,
-    body: unknown[],
-  ): Promise<DBusMessage> {
-    try {
-      return await callMethod(this.#bus, {
-        destination: BROKER_BUS_NAME,
-        path: BROKER_OBJECT_PATH,
-        interface: BROKER_INTERFACE,
-        member,
-        signature,
-        body,
-      });
-    } catch (error) {
-      throw error instanceof DBusError
-        ? new VerbsDBusError(error.type, error.text)
-        : error;
+    body: readonly unknown[],
+    replySignature: S,
+  ): Promise<
+    Result<{ readonly sender: string; readonly body: Body<S> }, CallError>
+  > {
+    if (this.#busFailure) return err(this.#busFailure);
+    const outcome = await callMethod(this.#bus, {
+      destination: BROKER_BUS_NAME,
+      path: BROKER_OBJECT_PATH,
+      interface: BROKER_INTERFACE,
+      member: method,
+      signature,
+      body,
+    });
+    switch (outcome._tag) {
+      case "bus-failed":
+        return err(new BusFailed(method, outcome.cause));
+      case "error":
+        return err(brokerErrorFor(method, outcome.name, outcome.text));
+      case "reply": {
+        const parsed = parseBody(outcome.message, replySignature);
+        return parsed
+          ? ok({ sender: outcome.message.sender, body: parsed })
+          : err(
+              new InvalidReply(
+                method,
+                `expected signature "${replySignature}", got "${outcome.message.signature ?? ""}"`,
+              ),
+            );
+      }
     }
   }
 
-  async #call(
-    member: string,
+  async #call<S extends BodySignature>(
+    method: BrokerMethod,
     signature: string,
-    body: unknown[],
-    replySignature = "",
-  ): Promise<DBusMessage> {
-    if (this.#closed) throw new Error("client is closed");
-    await this.#ensureName();
-    const reply = await this.#callBroker(member, signature, body);
-    if ((reply.signature ?? "") !== replySignature) {
-      throw new TypeError(
-        `broker replied to ${member} with signature "${reply.signature ?? ""}", expected "${replySignature}"`,
-      );
-    }
-    return reply;
+    body: readonly unknown[],
+    replySignature: S,
+  ): Promise<Result<Body<S>, CallError | NameError | ClientClosed>> {
+    if (this.#closed) return err(new ClientClosed());
+    const named = await this.#ensureName();
+    if (named._tag === "err") return named;
+    const reply = await this.#callBroker(
+      method,
+      signature,
+      body,
+      replySignature,
+    );
+    return reply._tag === "ok" ? ok(reply.value.body) : reply;
   }
 
-  async listApps(): Promise<AppInfo[]> {
+  async listApps(): Promise<Result<AppInfo[], ListAppsError>> {
     const reply = await this.#call("ListApps", "a{sv}", [{}], "a(sa{sv})");
-    return (reply.body[0] as [string, Results][]).map(([appId, details]) => ({
-      appId,
-      name: valueOf<string>(details, "name", "string") ?? appId,
-      icon: valueOf<string>(details, "icon", "string"),
-      connected: valueOf<boolean>(details, "connected", "boolean") ?? false,
-      running: valueOf<boolean>(details, "running", "boolean"),
-      pending: valueOf<boolean>(details, "pending", "boolean"),
-    }));
+    if (reply._tag === "err") return err(withoutRequestErrors(reply.error));
+    const [apps] = reply.value;
+    return ok(
+      apps.map(([appId, details]) => ({
+        appId,
+        name: vardictString(details, "name") ?? appId,
+        icon: vardictString(details, "icon"),
+        connected: vardictBoolean(details, "connected") ?? false,
+        running: vardictBoolean(details, "running"),
+        pending: vardictBoolean(details, "pending"),
+      })),
+    );
   }
 
   async #request(
-    member: string,
+    method: RequestMethod,
     signature: string,
-    makeBody: (requestId: string) => unknown[],
+    makeBody: (requestId: string) => readonly unknown[],
     options: InvokeOptions,
-  ): Promise<Results> {
+  ): Promise<
+    Result<Vardict, CallError | NameError | PendingError | ClientClosed>
+  > {
     const { signal } = options;
-    if (this.#closed) throw new Error("client is closed");
-    await this.#ensureName();
-    if (signal?.aborted)
-      throw requestFailed("cancelled", "aborted by the client");
+    if (this.#closed) return err(new ClientClosed());
+    const named = await this.#ensureName();
+    if (named._tag === "err") return named;
+    if (signal?.aborted) return err(new Cancelled(method, undefined));
     const requestId = randomBytes(16).toString("hex");
-    const requestOptions: Results = {};
+    const requestOptions: Record<string, VariantValue> = {};
     if (options.reason !== undefined)
       requestOptions["reason"] = new Variant("s", options.reason);
     if (options.activationToken !== undefined)
@@ -301,26 +538,28 @@ class ClientImpl extends EventEmitter implements Client {
         "s",
         options.activationToken,
       );
+    const finished = new Promise<Result<Vardict, PendingError>>((settle) =>
+      this.#pending.set(requestId, { method, settle }),
+    );
     const onAbort = (): void => {
       const pending = this.#pending.get(requestId);
       if (!pending) return;
       this.#pending.delete(requestId);
-      pending.reject(requestFailed("cancelled", "aborted by the client"));
-      this.#call("Cancel", "s", [requestId]).catch(() => undefined);
+      pending.settle(err(new Cancelled(method, undefined)));
+      void this.#callBroker("Cancel", "s", [requestId], "");
     };
-    const finished = new Promise<Results>((resolve, reject) =>
-      this.#pending.set(requestId, { resolve, reject }),
-    );
-    finished.catch(() => undefined);
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      await this.#call(member, signature, [
-        ...makeBody(requestId),
-        requestOptions,
-      ]).catch((error: unknown) => {
+      const sent = await this.#callBroker(
+        method,
+        signature,
+        [...makeBody(requestId), requestOptions],
+        "",
+      );
+      if (sent._tag === "err") {
         this.#pending.delete(requestId);
-        throw error;
-      });
+        return sent;
+      }
       return await finished;
     } finally {
       signal?.removeEventListener("abort", onAbort);
@@ -330,31 +569,52 @@ class ClientImpl extends EventEmitter implements Client {
   async requestConnection(
     appId: string,
     options: RequestConnectionOptions = {},
-  ): Promise<{ appId: string }> {
+  ): Promise<Result<string, RequestConnectionError>> {
+    if (appId !== "") {
+      const parsed = parseAppId(appId);
+      if (parsed._tag === "err") return parsed;
+    }
     const results = await this.#request(
       "RequestConnection",
       "ssa{sv}",
       (id) => [id, appId],
       options,
     );
-    const connected = results["app_id"]?.value;
-    if (typeof connected !== "string")
-      throw requestFailed("failed", "the broker sent no app ID");
-    return { appId: connected };
+    if (results._tag === "err") return results;
+    const connected = vardictString(results.value, "app_id");
+    return connected === undefined
+      ? err(new InvalidReply("RequestConnection", "Finished has no app_id"))
+      : ok(connected);
   }
 
-  async disconnect(appId: string): Promise<void> {
-    await this.#call("Disconnect", "s", [appId]);
+  async disconnect(appId: string): Promise<Result<void, DisconnectError>> {
+    const parsed = parseAppId(appId);
+    if (parsed._tag === "err") return parsed;
+    const reply = await this.#call("Disconnect", "s", [parsed.value], "");
+    return reply._tag === "ok" ? ok() : err(withoutRequestErrors(reply.error));
   }
 
-  async listActions(appId: string): Promise<ActionDefinition[]> {
-    const reply = await this.#call("ListActions", "sa{sv}", [appId, {}], "s");
-    const parsed: unknown = JSON.parse(reply.body[0] as string);
-    if (!Array.isArray(parsed))
-      throw new TypeError(
-        "broker returned an action list that is not a JSON array",
-      );
-    return parsed as ActionDefinition[];
+  async listActions(
+    appId: string,
+  ): Promise<Result<ActionDefinition[], ListActionsError>> {
+    const parsed = parseAppId(appId);
+    if (parsed._tag === "err") return parsed;
+    const reply = await this.#call(
+      "ListActions",
+      "sa{sv}",
+      [parsed.value, {}],
+      "s",
+    );
+    if (reply._tag === "err") return err(withoutRequestErrors(reply.error));
+    const actions = parseActionList(reply.value[0]);
+    return actions
+      ? ok(actions)
+      : err(
+          new InvalidReply(
+            "ListActions",
+            "the action list is not a JSON array",
+          ),
+        );
   }
 
   async invoke(
@@ -362,28 +622,33 @@ class ClientImpl extends EventEmitter implements Client {
     action: string,
     args: JsonObject | string = {},
     options: InvokeOptions = {},
-  ): Promise<CallToolResult> {
+  ): Promise<Result<CallToolResult, InvokeError>> {
+    const parsed = parseAppId(appId);
+    if (parsed._tag === "err") return parsed;
     const argumentsJson =
       typeof args === "string" ? args : JSON.stringify(args);
     const results = await this.#request(
       "Invoke",
       "ssssa{sv}",
-      (id) => [id, appId, action, argumentsJson],
+      (id) => [id, parsed.value, action, argumentsJson],
       options,
     );
-    let result: unknown;
-    try {
-      result = JSON.parse(results["result"]?.value as string);
-    } catch {}
-    if (!isPlainObject(result))
-      throw requestFailed("failed", "the broker sent no valid result");
-    return result as CallToolResult;
+    if (results._tag === "err") return results;
+    const result = parseCallToolResult(vardictString(results.value, "result"));
+    return result
+      ? ok(result)
+      : err(
+          new InvalidReply(
+            "Invoke",
+            "Finished has no result in the shape of a CallToolResult",
+          ),
+        );
   }
 
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
-    this.#failAll(requestFailed("failed", "the client was closed"));
+    this.#failAll(new ClientClosed());
     this.#bus.disconnect();
   }
 
@@ -396,16 +661,25 @@ class ClientImpl extends EventEmitter implements Client {
  * Connects to the broker, subscribing to its signals before anything else,
  * then calls `SetName` if a name is given. The broker need not be running;
  * method calls start it by D-Bus activation where it is installed.
+ *
+ * @param options - The bus address and the name to claim.
+ * @returns The connected client.
  */
 export async function connectClient(
   options: ClientOptions = {},
-): Promise<Client> {
-  const client = new ClientImpl(await openBus(options), options.name);
-  try {
-    await client.start();
-  } catch (error) {
-    await client.close();
-    throw error;
+): Promise<Result<Client, ConnectClientError>> {
+  const { name } = options;
+  if (name !== undefined) {
+    const parsed = parseAppId(name);
+    if (parsed._tag === "err") return parsed;
   }
-  return client;
+  const bus = await openBus(options);
+  if (bus._tag === "err") return bus;
+  const client = new ClientImpl(bus.value, name);
+  const started = await client.start();
+  if (started._tag === "err") {
+    await client.close();
+    return started;
+  }
+  return ok(client);
 }

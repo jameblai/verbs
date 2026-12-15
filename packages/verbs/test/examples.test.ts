@@ -4,6 +4,7 @@ import {
   connectClient,
   createProvider,
   defineAction,
+  fail,
   fromJsonSchema,
 } from "../src/index.ts";
 import { describeDBus, FakeBroker } from "./helpers.ts";
@@ -13,20 +14,42 @@ describeDBus("examples", () => {
     const broker = await FakeBroker.start();
     broker.forwardInvokes();
     try {
+      // Provider
       const greet = defineAction({
         description: "Say hello to someone",
         input: z.object({ name: z.string() }),
         confirmation: "none",
-        handler: ({ name }) => `Hello, ${name}!`,
+        handler: ({ name }) =>
+          name === "" ? fail("Who should I greet?") : `Hello, ${name}!`,
       });
-      await using _provider = await createProvider({
+      const provider = await createProvider({
         appId: "org.example.Hello",
         actions: { greet },
       });
-      await using client = await connectClient();
+      if (provider._tag === "err") throw provider.error;
+      await using _provider = provider.value;
+
+      // Client
+      const connected = await connectClient();
+      if (connected._tag === "err") throw connected.error;
+      await using client = connected.value;
+      const result = await client.invoke("org.example.Hello", "greet", {
+        name: "Ada",
+      });
+      if (result._tag === "err") throw result.error;
+      expect(result.value).toEqual({
+        content: [{ type: "text", text: "Hello, Ada!" }],
+      });
+
       expect(
-        await client.invoke("org.example.Hello", "greet", { name: "Ada" }),
-      ).toEqual({ content: [{ type: "text", text: "Hello, Ada!" }] });
+        await client.invoke("org.example.Hello", "greet", { name: "" }),
+      ).toEqual({
+        _tag: "ok",
+        value: {
+          content: [{ type: "text", text: "Who should I greet?" }],
+          isError: true,
+        },
+      });
     } finally {
       await broker.stop();
     }
@@ -49,21 +72,28 @@ describeDBus("examples", () => {
         }),
         handler: ({ a, b }) => ({ sum: a + b }),
       });
-      await using _provider = await createProvider({
+      const provider = await createProvider({
         appId: "org.example.Calculator",
         actions: { add },
       });
-      await using client = await connectClient();
+      if (provider._tag === "err") throw provider.error;
+      await using _provider = provider.value;
+      const connected = await connectClient();
+      if (connected._tag === "err") throw connected.error;
+      await using client = connected.value;
       expect(
         await client.invoke("org.example.Calculator", "add", { a: 1, b: 2 }),
       ).toEqual({
-        content: [{ type: "text", text: '{"sum":3}' }],
-        structuredContent: { sum: 3 },
+        _tag: "ok",
+        value: {
+          content: [{ type: "text", text: '{"sum":3}' }],
+          structuredContent: { sum: 3 },
+        },
       });
       const invalid = await client.invoke("org.example.Calculator", "add", {
         a: "1",
       });
-      expect(invalid.isError).toBe(true);
+      expect(invalid._tag === "ok" && invalid.value.isError).toBe(true);
     } finally {
       await broker.stop();
     }

@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
   connectClient,
-  VerbsDBusError,
-  VerbsRequestError,
+  err,
+  ok,
+  type CallToolResult,
   type Client,
+  type InvokeError,
+  type ListAppsError,
+  type Result,
 } from "../src/index.ts";
 import { BROKER_BUS_NAME } from "../src/constants.ts";
 import { Variant, type Bus, type DBusMessage } from "../src/dbus.ts";
@@ -15,6 +19,8 @@ import {
   releaseName,
   sendBrokerSignal,
   tick,
+  unwrap,
+  unwrapErr,
   until,
 } from "./helpers.ts";
 
@@ -22,11 +28,8 @@ const s = (v: string) => new Variant("s", v);
 const b = (v: boolean) => new Variant("b", v);
 const text = (t: string) =>
   s(JSON.stringify({ content: [{ type: "text", text: t }] }));
-const settle = (p: Promise<unknown>) =>
-  p.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
+const textOf = (result: Result<CallToolResult, unknown>) =>
+  unwrap(result).content[0]?.["text"];
 
 describeDBus("client", () => {
   let broker: FakeBroker;
@@ -37,7 +40,7 @@ describeDBus("client", () => {
   beforeEach(async () => {
     broker = await FakeBroker.start();
     rogue = await newBus();
-    client = await connectClient({ name: "org.example.Cli" });
+    client = unwrap(await connectClient({ name: "org.example.Cli" }));
   });
 
   afterEach(async () => {
@@ -67,8 +70,8 @@ describeDBus("client", () => {
   }
 
   test("calls SetName first and only once", async () => {
-    await client.listApps();
-    await client.listApps();
+    unwrap(await client.listApps());
+    unwrap(await client.listApps());
     expect(broker.members()).toEqual(["SetName", "ListApps", "ListApps"]);
     expect(broker.calls[0]!.body).toEqual(["org.example.Cli"]);
     expect(client.brokerOwner).toBe(broker.uniqueName);
@@ -92,7 +95,7 @@ describeDBus("client", () => {
           ["org.example.Files", {}],
         ],
       ]);
-    expect(await client.listApps()).toEqual([
+    expect(unwrap(await client.listApps())).toEqual([
       {
         appId: "org.example.Mail",
         name: "Mail",
@@ -112,11 +115,31 @@ describeDBus("client", () => {
     ]);
   });
 
-  test("a reply with the wrong signature or a non-array action list is an error", async () => {
+  test("a reply with the wrong signature or a non-array action list is InvalidReply", async () => {
     broker.handlers["ListApps"] = (msg, br) => br.reply(msg, "s", ["[]"]);
-    await expect(client.listApps()).rejects.toThrow(/signature/);
+    const wrong = unwrapErr(await client.listApps());
+    expect(wrong._tag).toBe("InvalidReply");
+    expect(wrong.message).toMatch(/signature/);
     broker.handlers["ListActions"] = (msg, br) => br.reply(msg, "s", ["{}"]);
-    await expect(client.listActions("a.b")).rejects.toThrow(/JSON array/);
+    const notArray = unwrapErr(await client.listActions("a.b"));
+    expect(notArray._tag).toBe("InvalidReply");
+    expect(notArray.message).toMatch(/JSON array/);
+    broker.handlers["ListApps"] = (msg, br) =>
+      br.reply(msg, "a(sa{sv})", [[["org.example.Mail", {}]]]);
+    expect(unwrap(await client.listApps())).toHaveLength(1);
+  });
+
+  test("malformed app IDs are InvalidAppId without calling the broker", async () => {
+    unwrap(await client.listApps());
+    const before = broker.calls.length;
+    const tags = [
+      unwrapErr(await client.invoke("firefox", "x"))._tag,
+      unwrapErr(await client.listActions(""))._tag,
+      unwrapErr(await client.disconnect("a..b"))._tag,
+      unwrapErr(await client.requestConnection(":1.4"))._tag,
+    ];
+    expect(tags).toEqual(Array(4).fill("InvalidAppId"));
+    expect(broker.calls.length).toBe(before);
   });
 
   test("invoke sends the arguments string unchanged with its options and resolves with the result", async () => {
@@ -127,7 +150,7 @@ describeDBus("client", () => {
       '{"id":123456789012345678901234567890}',
       { reason: "because", activationToken: "t" },
     );
-    expect(result).toEqual({ content: [{ type: "text", text: "done" }] });
+    expect(result).toEqual(ok({ content: [{ type: "text", text: "done" }] }));
     const call = broker.calls.find((c) => c.member === "Invoke")!;
     expect(call.signature).toBe("ssssa{sv}");
     expect(call.body[0]).toMatch(/^[0-9a-f]{32}$/);
@@ -138,7 +161,7 @@ describeDBus("client", () => {
     ]);
     expect(call.body[4].reason.value).toBe("because");
     expect(call.body[4].activation_token.value).toBe("t");
-    await client.invoke("org.example.Mail", "send");
+    unwrap(await client.invoke("org.example.Mail", "send"));
     expect(broker.calls.at(-1)!.body.slice(3)).toEqual(["{}", {}]);
   });
 
@@ -154,8 +177,8 @@ describeDBus("client", () => {
     broker.finished(clientName(), id2!, 0, { result: text("two") });
     broker.finished(clientName(), id1!, 0, { result: text("one") });
     broker.finished(clientName(), id1!, 0, { result: text("again") });
-    expect((await first).content[0]!["text"]).toBe("one");
-    expect((await second).content[0]!["text"]).toBe("two");
+    expect(textOf(await first)).toBe("one");
+    expect(textOf(await second)).toBe("two");
   });
 
   test("a Finished that arrives before the method reply still settles the request", async () => {
@@ -163,50 +186,92 @@ describeDBus("client", () => {
       br.finished(msg.sender, msg.body[0], 0, { result: text("early") });
       br.reply(msg);
     };
-    expect((await client.invoke("a.b", "x")).content[0]!["text"]).toBe("early");
+    expect(textOf(await client.invoke("a.b", "x"))).toBe("early");
   });
 
-  test("denial and failures reject with VerbsRequestError, ignoring unknown result keys", async () => {
+  test("denial and every failure reason end with their own error, ignoring unknown result keys", async () => {
     finishWith("Invoke", 1, { future: s("x") });
-    const denied = await settle(client.invoke("a.b", "x"));
-    expect(denied).toBeInstanceOf(VerbsRequestError);
-    expect((denied as VerbsRequestError).denied).toBe(true);
-
-    finishWith("Invoke", 2, {
-      reason: s("not_running"),
-      error_message: s("open it"),
-      future: s("x"),
-    });
-    const failed = (await settle(
-      client.invoke("a.b", "x"),
-    )) as VerbsRequestError;
-    expect([failed.status, failed.reason, failed.errorMessage]).toEqual([
-      2,
-      "not_running",
-      "open it",
+    const denied = unwrapErr(await client.invoke("a.b", "x"));
+    expect([denied._tag, denied.message]).toEqual([
+      "Denied",
+      "the user denied Invoke",
     ]);
-    expect(failed.denied).toBe(false);
-  });
-
-  test("a success without a JSON object result or app ID rejects with reason failed", async () => {
-    for (const results of [{}, { result: s("[]") }, { result: s("{") }]) {
-      finishWith("Invoke", 0, results);
-      const e = (await settle(client.invoke("a.b", "x"))) as VerbsRequestError;
-      expect([e.status, e.reason]).toEqual([2, "failed"]);
+    const reasons: [string, string][] = [
+      ["not_running", "NotRunning"],
+      ["prompt_unavailable", "PromptUnavailable"],
+      ["cancelled", "Cancelled"],
+      ["failed", "RequestFailed"],
+      ["from_the_future", "RequestFailed"],
+    ];
+    for (const [reason, tag] of reasons) {
+      finishWith("Invoke", 2, {
+        reason: s(reason),
+        error_message: s("open it"),
+        future: s("x"),
+      });
+      const e = unwrapErr(await client.invoke("a.b", "x"));
+      expect(e).toMatchObject({ _tag: tag, errorMessage: "open it" });
     }
-    finishWith("RequestConnection", 0, {});
-    const e = (await settle(
-      client.requestConnection("a.b"),
-    )) as VerbsRequestError;
-    expect(e.reason).toBe("failed");
+    finishWith("RequestConnection", 2, { reason: s("from_the_future") });
+    expect(unwrapErr(await client.requestConnection("a.b"))).toMatchObject({
+      _tag: "RequestFailed",
+      method: "RequestConnection",
+      reason: "from_the_future",
+      errorMessage: undefined,
+    });
   });
 
-  test("D-Bus errors from the broker reject with VerbsDBusError", async () => {
-    broker.handlers["Invoke"] = (msg, br) =>
-      br.error(msg, "org.freedesktop.DBus.Error.AccessDenied", "no");
-    const e = (await settle(client.invoke("a.b", "x"))) as VerbsDBusError;
-    expect(e).toBeInstanceOf(VerbsDBusError);
-    expect(e.dbusName).toBe("org.freedesktop.DBus.Error.AccessDenied");
+  test("a success without a valid result or app ID, or an unknown status, is InvalidReply", async () => {
+    for (const results of [
+      {},
+      { result: s("[]") },
+      { result: s("{") },
+      { result: s("{}") },
+      { result: s('{"content":[{"text":"no type"}]}') },
+      { result: s('{"content":[],"isError":"yes"}') },
+      { result: b(true) },
+    ]) {
+      finishWith("Invoke", 0, results);
+      expect(unwrapErr(await client.invoke("a.b", "x"))._tag).toBe(
+        "InvalidReply",
+      );
+    }
+    finishWith("Invoke", 7, {});
+    expect(unwrapErr(await client.invoke("a.b", "x"))._tag).toBe(
+      "InvalidReply",
+    );
+    finishWith("RequestConnection", 0, {});
+    expect(unwrapErr(await client.requestConnection("a.b"))._tag).toBe(
+      "InvalidReply",
+    );
+  });
+
+  test("D-Bus errors from the broker become the error the spec gives them", async () => {
+    const refuse = (name: string) => {
+      broker.handlers["Invoke"] = (msg, br) => br.error(msg, name, "no");
+      broker.handlers["ListApps"] = (msg, br) => br.error(msg, name, "no");
+    };
+    const cases: [string, InvokeError["_tag"], ListAppsError["_tag"]][] = [
+      [
+        "org.freedesktop.DBus.Error.AccessDenied",
+        "AccessDenied",
+        "AccessDenied",
+      ],
+      ["org.freedesktop.DBus.Error.InvalidArgs", "InvalidArgs", "BrokerError"],
+      [
+        "org.freedesktop.DBus.Error.LimitsExceeded",
+        "LimitsExceeded",
+        "BrokerError",
+      ],
+      ["org.freedesktop.DBus.Error.Failed", "BrokerError", "BrokerError"],
+    ];
+    for (const [name, invokeTag, listAppsTag] of cases) {
+      refuse(name);
+      expect(unwrapErr(await client.invoke("a.b", "x"))._tag).toBe(invokeTag);
+      const listed = unwrapErr(await client.listApps());
+      expect(listed._tag).toBe(listAppsTag);
+      if (listed._tag === "BrokerError") expect(listed.dbusName).toBe(name);
+    }
   });
 
   test("ignores Finished from anyone but the broker's current unique owner", async () => {
@@ -224,7 +289,7 @@ describeDBus("client", () => {
     broker.finished(clientName(), held[0]!.body[0], 0, {
       result: text("real"),
     });
-    expect((await p).content[0]!["text"]).toBe("real");
+    expect(textOf(await p)).toBe("real");
   });
 
   test("ignores signals from a former broker owner", async () => {
@@ -242,39 +307,38 @@ describeDBus("client", () => {
     sendBrokerSignal(former.bus, name, "ActionsChanged", "s", ["evil.App"]);
     await tick(100);
     broker.finished(name, held[0]!.body[0], 0, { result: text("current") });
-    expect((await p).content[0]!["text"]).toBe("current");
+    expect(textOf(await p)).toBe("current");
     expect(events).toEqual([]);
     await former.stop();
   });
 
-  test("abort sends Cancel and rejects with cancelled; an aborted signal sends nothing", async () => {
+  test("abort sends Cancel and ends with Cancelled; an aborted signal sends nothing", async () => {
     const held = holdRequests();
     const controller = new AbortController();
-    const p = settle(
-      client.invoke("a.b", "x", {}, { signal: controller.signal }),
-    );
+    const p = client.invoke("a.b", "x", {}, { signal: controller.signal });
     await until(() => held.length === 1);
     controller.abort();
-    const e = (await p) as VerbsRequestError;
-    expect([e.status, e.reason]).toEqual([2, "cancelled"]);
+    expect(unwrapErr(await p)._tag).toBe("Cancelled");
     await until(() => broker.members().includes("Cancel"));
     expect(broker.calls.find((c) => c.member === "Cancel")!.body[0]).toBe(
       held[0]!.body[0],
     );
     const before = broker.calls.length;
-    const e2 = (await settle(
-      client.invoke("a.b", "x", {}, { signal: AbortSignal.abort() }),
-    )) as VerbsRequestError;
-    expect(e2.reason).toBe("cancelled");
+    const e2 = unwrapErr(
+      await client.invoke("a.b", "x", {}, { signal: AbortSignal.abort() }),
+    );
+    expect(e2._tag).toBe("Cancelled");
     expect(broker.calls.length).toBe(before);
   });
 
   test("aborting after the request finished sends no Cancel", async () => {
     finishWith("RequestConnection", 0, { app_id: s("org.example.Mail") });
     const controller = new AbortController();
-    await client.requestConnection("org.example.Mail", {
-      signal: controller.signal,
-    });
+    unwrap(
+      await client.requestConnection("org.example.Mail", {
+        signal: controller.signal,
+      }),
+    );
     controller.abort();
     await tick();
     expect(broker.members()).not.toContain("Cancel");
@@ -282,9 +346,9 @@ describeDBus("client", () => {
 
   test("requestConnection resolves with the app ID; listActions and disconnect pass the app ID", async () => {
     finishWith("RequestConnection", 0, { app_id: s("org.example.Mail") });
-    expect(await client.requestConnection("", { reason: "help" })).toEqual({
-      appId: "org.example.Mail",
-    });
+    expect(await client.requestConnection("", { reason: "help" })).toEqual(
+      ok("org.example.Mail"),
+    );
     const rc = broker.calls.find((c) => c.member === "RequestConnection")!;
     expect(rc.body[1]).toBe("");
     expect(rc.body[2].reason.value).toBe("help");
@@ -293,9 +357,11 @@ describeDBus("client", () => {
     ];
     broker.handlers["ListActions"] = (msg, br) =>
       br.reply(msg, "s", [JSON.stringify(definitions)]);
-    expect(await client.listActions("org.example.Mail")).toEqual(definitions);
+    expect(await client.listActions("org.example.Mail")).toEqual(
+      ok(definitions),
+    );
     expect(broker.calls.at(-1)!.body).toEqual(["org.example.Mail", {}]);
-    await client.disconnect("org.example.Mail");
+    expect(await client.disconnect("org.example.Mail")).toEqual(ok());
     expect(broker.calls.at(-1)!.body).toEqual(["org.example.Mail"]);
   });
 
@@ -325,18 +391,25 @@ describeDBus("client", () => {
     ]);
   });
 
-  test("a broker restart fails open requests and SetName is called again, once", async () => {
+  test("a broker restart ends open requests with BrokerGone and SetName is called again, once", async () => {
     holdRequests();
     const changes: string[] = [];
     client.on("brokerChanged", (o) => changes.push(o));
-    const p = settle(client.invoke("a.b", "x"));
+    const p = client.invoke("a.b", "x");
     await until(() => broker.members().includes("Invoke"));
     await broker.stop();
-    const e = (await p) as VerbsRequestError;
-    expect([e.status, e.reason]).toEqual([2, "failed"]);
+    expect(unwrapErr(await p)).toMatchObject({
+      _tag: "BrokerGone",
+      reason: "exited",
+    });
+    expect(unwrapErr(await client.listApps())).toMatchObject({
+      _tag: "BrokerGone",
+      reason: "not-running",
+    });
     broker = await FakeBroker.start();
     await until(() => client.brokerOwner === broker.uniqueName);
-    await Promise.all([client.listApps(), client.listApps()]);
+    for (const r of await Promise.all([client.listApps(), client.listApps()]))
+      unwrap(r);
     expect(broker.members()).toEqual(["SetName", "ListApps", "ListApps"]);
     expect(changes).toEqual(["", broker.uniqueName]);
   });
@@ -348,31 +421,30 @@ describeDBus("client", () => {
     const setName = Promise.withResolvers<DBusMessage>();
     broker.handlers["SetName"] = (msg) => setName.resolve(msg);
     const controller = new AbortController();
-    const p = settle(
-      client.invoke("a.b", "x", {}, { signal: controller.signal }),
-    );
+    const p = client.invoke("a.b", "x", {}, { signal: controller.signal });
     const msg = await setName.promise;
     controller.abort();
     broker.reply(msg);
-    expect(((await p) as VerbsRequestError).reason).toBe("cancelled");
+    expect(unwrapErr(await p)._tag).toBe("Cancelled");
     expect(broker.members()).toEqual(["SetName"]);
   });
 
-  test("close fails open requests, and later calls reject", async () => {
+  test("close ends open requests and later calls with ClientClosed", async () => {
     holdRequests();
-    const p = settle(client.invoke("a.b", "x"));
+    const p = client.invoke("a.b", "x");
     await until(() => broker.members().includes("Invoke"));
     await client.close();
-    const e = (await p) as VerbsRequestError;
-    expect([e.status, e.reason]).toEqual([2, "failed"]);
-    await expect(client.listApps()).rejects.toThrow(/closed/);
-    await expect(client.invoke("a.b", "x")).rejects.toThrow(/closed/);
+    expect(unwrapErr(await p)._tag).toBe("ClientClosed");
+    expect(unwrapErr(await client.listApps())._tag).toBe("ClientClosed");
+    expect(unwrapErr(await client.invoke("a.b", "x"))._tag).toBe(
+      "ClientClosed",
+    );
   });
 });
 
 describeDBus("client lifecycle", () => {
   test("connects without a broker, never calls SetName without a name, and reports the broker appearing", async () => {
-    await using client = await connectClient();
+    await using client = unwrap(await connectClient());
     expect(client.brokerOwner).toBe("");
     const changes: string[] = [];
     client.on("brokerChanged", (o) => changes.push(o));
@@ -380,41 +452,66 @@ describeDBus("client lifecycle", () => {
     try {
       await until(() => changes.length === 1);
       expect(changes).toEqual([broker.uniqueName]);
-      await client.listApps();
+      unwrap(await client.listApps());
       expect(broker.members()).toEqual(["ListApps"]);
     } finally {
       await broker.stop();
     }
   });
 
-  test("connectClient rejects when the broker refuses SetName", async () => {
+  test("connectClient fails with NameRejected when the broker refuses SetName, and InvalidAppId for a malformed name", async () => {
     const broker = await FakeBroker.start();
-    broker.handlers["SetName"] = (msg, br) =>
-      br.error(msg, "org.freedesktop.DBus.Error.InvalidArgs", "bad name");
     try {
-      const e = (await settle(
-        connectClient({ name: "org.example.Bad" }),
-      )) as VerbsDBusError;
-      expect(e).toBeInstanceOf(VerbsDBusError);
-      expect(e.dbusName).toBe("org.freedesktop.DBus.Error.InvalidArgs");
+      for (const dbusName of [
+        "org.freedesktop.DBus.Error.InvalidArgs",
+        "org.freedesktop.DBus.Error.AccessDenied",
+      ]) {
+        broker.handlers["SetName"] = (msg, br) =>
+          br.error(msg, dbusName, "bad name");
+        expect(
+          unwrapErr(await connectClient({ name: "org.example.Bad" })),
+        ).toMatchObject({
+          _tag: "NameRejected",
+          appId: "org.example.Bad",
+          dbusName,
+          text: "bad name",
+        });
+      }
+      expect(await connectClient({ name: "firefox" })).toMatchObject(
+        err({ _tag: "InvalidAppId", appId: "firefox" }),
+      );
     } finally {
       await broker.stop();
     }
+  });
+
+  test("connectClient with a name fails with BrokerGone when no broker can be started", async () => {
+    expect(
+      unwrapErr(await connectClient({ name: "org.example.Cli" })),
+    ).toMatchObject({ _tag: "BrokerGone", reason: "not-running" });
+  });
+
+  test("connectClient fails with BusFailed when the bus cannot be reached", async () => {
+    expect(
+      unwrapErr(await connectClient({ busAddress: "unix:path=/nonexistent" }))
+        ._tag,
+    ).toBe("BusFailed");
   });
 
   test("an error on the bus connection fails open requests", async () => {
     const broker = await FakeBroker.start();
     broker.handlers["Invoke"] = (msg, br) => br.reply(msg);
     const relay = await relayBus();
-    const client = await connectClient({ busAddress: relay.busAddress });
+    const client = unwrap(
+      await connectClient({ busAddress: relay.busAddress }),
+    );
     try {
-      const p = settle(client.invoke("a.b", "x"));
+      const p = client.invoke("a.b", "x");
       await until(() => broker.members().includes("Invoke"));
       relay.cut();
       await tick(200);
-      await expect(client.listApps()).rejects.toThrow();
-      const e = (await p) as VerbsRequestError;
-      expect([e.status, e.reason]).toEqual([2, "failed"]);
+      expect(unwrapErr(await client.listApps())._tag).toBe("BusFailed");
+      expect(unwrapErr(await p)._tag).toBe("BusFailed");
     } finally {
       await client.close();
       await broker.stop();

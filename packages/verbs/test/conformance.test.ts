@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { filterActions } from "../src/actions.ts";
+import { parseActionList } from "../src/actions.ts";
 import { Variant } from "../src/dbus.ts";
 import {
   connectClient,
@@ -10,7 +10,7 @@ import {
   fromJsonSchema,
 } from "../src/index.ts";
 import { checkArguments } from "../src/json.ts";
-import { describeDBus, FakeBroker, nameOwner } from "./helpers.ts";
+import { describeDBus, FakeBroker, nameOwner, unwrap } from "./helpers.ts";
 
 const dir = join(import.meta.dir, "../../../spec/conformance");
 const load = <T>(file: string): T =>
@@ -37,9 +37,9 @@ describeDBus("conformance: arguments.json over D-Bus (Section 9.3)", () => {
       });
     };
     try {
-      await using client = await connectClient();
+      await using client = unwrap(await connectClient());
       for (const c of argumentCases) {
-        await client.invoke("org.example.Mail", "send", c.arguments);
+        unwrap(await client.invoke("org.example.Mail", "send", c.arguments));
         expect(broker.calls.at(-1)!.body[3]).toBe(c.arguments);
       }
     } finally {
@@ -51,18 +51,20 @@ describeDBus("conformance: arguments.json over D-Bus (Section 9.3)", () => {
     const broker = await FakeBroker.start();
     const seen: string[] = [];
     try {
-      await using provider = await createProvider({
-        appId: "org.example.Conformance",
-        actions: {
-          raw: defineAction({
-            input: fromJsonSchema({ type: "object" }),
-            handler: (_, { rawArguments }) => {
-              seen.push(rawArguments);
-              return "ok";
-            },
-          }),
-        },
-      });
+      await using provider = unwrap(
+        await createProvider({
+          appId: "org.example.Conformance",
+          actions: {
+            raw: defineAction({
+              input: fromJsonSchema({ type: "object" }),
+              handler: (_, { rawArguments }) => {
+                seen.push(rawArguments);
+                return "ok";
+              },
+            }),
+          },
+        }),
+      );
       const owner = await nameOwner(broker.bus, provider.appId);
       const accepted = argumentCases.filter((c) => c.ok);
       for (const c of accepted) {
@@ -90,9 +92,9 @@ describe("conformance: actions.json (Section 5.2)", () => {
   for (const c of cases) {
     test(c.name, () => {
       const kept: Record<string, string> = Object.fromEntries(
-        filterActions(c.actions).map((k) => [
-          k.definition.name,
-          k.confirmation,
+        (parseActionList(JSON.stringify(c.actions)) ?? []).map((k) => [
+          k.name,
+          k.confirmation ?? "always",
         ]),
       );
       expect(kept).toEqual(c.kept);
