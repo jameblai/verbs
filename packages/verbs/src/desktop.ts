@@ -1,6 +1,3 @@
-/**
- * Desktop file helper for providers (Section 4.1).
- */
 import { isValidBusName } from "./actions.ts";
 import { PROVIDER_INTERFACE } from "./constants.ts";
 
@@ -24,28 +21,38 @@ export interface DesktopEntryOptions {
 }
 
 function escapeValue(value: string): string {
-  return value.replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll("\r", "\\r").replaceAll("\t", "\\t");
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("\n", "\\n")
+    .replaceAll("\r", "\\r")
+    .replaceAll("\t", "\\t");
 }
 
 /**
- * Generates a desktop file that declares the application as a Verbs
- * provider with `Implements=nz.blair.VerbsProvider1;`. Install it as
- * `$XDG_DATA_HOME/applications/<appId>.desktop` (or the system equivalent);
- * the broker finds providers by this entry.
+ * Generates a desktop file that declares the application as a provider with
+ * `Implements=nz.blair.VerbsProvider1;`. Install it as
+ * `$XDG_DATA_HOME/applications/<appId>.desktop` or the system equivalent.
  */
 export function desktopEntry(options: DesktopEntryOptions): string {
   if (!isValidBusName(options.appId)) {
-    throw new TypeError(`app ID ${JSON.stringify(options.appId)} is not a valid D-Bus bus name, so it cannot be a provider`);
+    throw new TypeError(
+      `app ID ${JSON.stringify(options.appId)} is not a valid D-Bus bus name, so it cannot be a provider`,
+    );
   }
-  const implementsList = [PROVIDER_INTERFACE, ...(options.implements ?? []).filter((i) => i !== PROVIDER_INTERFACE)];
+  const implementsList = [
+    PROVIDER_INTERFACE,
+    ...(options.implements ?? []).filter((i) => i !== PROVIDER_INTERFACE),
+  ];
   const lines = [
     "[Desktop Entry]",
     "Type=Application",
     `Name=${escapeValue(options.name)}`,
     `Exec=${escapeValue(options.exec)}`,
   ];
-  if (options.icon !== undefined) lines.push(`Icon=${escapeValue(options.icon)}`);
-  if (options.comment !== undefined) lines.push(`Comment=${escapeValue(options.comment)}`);
+  if (options.icon !== undefined)
+    lines.push(`Icon=${escapeValue(options.icon)}`);
+  if (options.comment !== undefined)
+    lines.push(`Comment=${escapeValue(options.comment)}`);
   if (options.noDisplay) lines.push("NoDisplay=true");
   if (options.dbusActivatable) lines.push("DBusActivatable=true");
   lines.push(`Implements=${implementsList.map((i) => `${i};`).join("")}`);

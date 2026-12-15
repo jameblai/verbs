@@ -1,7 +1,12 @@
-/**
- * Errors thrown by the client side.
- */
 import { FinishedStatus, type FinishedReason } from "./constants.ts";
+
+/**
+ * Thrown by a handler to end the call with an `isError: true` result whose
+ * text is `message`. The client sees the message, so keep secrets out of it.
+ */
+export class ActionError extends Error {
+  override readonly name = "ActionError";
+}
 
 /**
  * The broker rejected a method call with a D-Bus error, for example
@@ -10,37 +15,35 @@ import { FinishedStatus, type FinishedReason } from "./constants.ts";
  */
 export class VerbsDBusError extends Error {
   override readonly name = "VerbsDBusError";
-  /** The D-Bus error name, such as `org.freedesktop.DBus.Error.InvalidArgs`. */
-  readonly dbusName: string;
 
-  constructor(dbusName: string, message: string) {
+  constructor(
+    /** The D-Bus error name, one of {@link DBusErrorName}. */
+    readonly dbusName: string,
+    message: string,
+  ) {
     super(`${dbusName}: ${message}`);
-    this.dbusName = dbusName;
   }
 }
 
-/**
- * A request ended with a `Finished` status other than success (Section 9.2):
- * status 1 when the user denied it, status 2 with a `reason` otherwise.
- */
+/** A request ended with a `Finished` status other than success (Section 9.2). */
 export class VerbsRequestError extends Error {
   override readonly name = "VerbsRequestError";
-  /** 1 (denied) or 2 (other). */
-  readonly status: number;
-  /** With status 2: `failed`, `not_running`, `prompt_unavailable`, `cancelled`, or an unknown value from a newer broker. */
-  readonly reason: FinishedReason | (string & {}) | undefined;
-  /** Optional human-readable explanation from the broker. */
-  readonly errorMessage: string | undefined;
 
-  constructor(status: number, reason?: string, errorMessage?: string) {
-    const what = status === FinishedStatus.Denied ? "denied by the user" : `ended: ${reason ?? "unknown reason"}`;
+  constructor(
+    /** {@link FinishedStatus.Denied} or {@link FinishedStatus.Other}. */
+    readonly status: number,
+    /** With status 2; a newer broker may send values not listed in {@link FinishedReason}. */
+    readonly reason?: FinishedReason | (string & {}),
+    /** Human-readable explanation from the broker. */
+    readonly errorMessage?: string,
+  ) {
+    const what =
+      status === FinishedStatus.Denied
+        ? "denied by the user"
+        : `ended: ${reason ?? "unknown reason"}`;
     super(`Verbs request ${what}${errorMessage ? ` (${errorMessage})` : ""}`);
-    this.status = status;
-    this.reason = reason;
-    this.errorMessage = errorMessage;
   }
 
-  /** Whether the user denied the request. */
   get denied(): boolean {
     return this.status === FinishedStatus.Denied;
   }

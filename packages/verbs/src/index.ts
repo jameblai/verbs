@@ -1,32 +1,14 @@
-/**
- * @verbs/verbs: Verbs 0.1 providers and clients over D-Bus.
- *
- * - Shared logic without D-Bus: constants, action-definition checks
- *   (Section 5.2), argument checks (Section 9.3) and types.
- * - Provider side: {@link createProvider}.
- * - Client side: {@link connectClient}.
- */
-export * from "./constants.ts";
-export * from "./types.ts";
-export { checkArguments, codePointLength, utf8Length, type ArgumentsCheck } from "./json.ts";
 export {
-  appIdToObjectPath,
-  effectiveConfirmation,
-  filterActions,
-  findActionListProblems,
-  isRecommendedActionName,
-  isValidActionName,
-  isValidBusName,
-  type KeptAction,
-} from "./actions.ts";
-export { desktopEntry, type DesktopEntryOptions } from "./desktop.ts";
-export { VerbsDBusError, VerbsRequestError } from "./errors.ts";
-export type { BusOptions } from "./dbus.ts";
+  defineAction,
+  type Action,
+  type ActionContext,
+  type ActionOptions,
+  type ActionSchema,
+} from "./define-action.ts";
+export { fromJsonSchema } from "./from-json-schema.ts";
 export {
   createProvider,
-  PROVIDER_INTERFACE_XML,
-  type ActionHandler,
-  type InvokeContext,
+  type Actions,
   type Provider,
   type ProviderOptions,
 } from "./provider.ts";
@@ -39,3 +21,16 @@ export {
   type InvokeOptions,
   type RequestConnectionOptions,
 } from "./client.ts";
+export { desktopEntry, type DesktopEntryOptions } from "./desktop.ts";
+export { ActionError, VerbsDBusError, VerbsRequestError } from "./errors.ts";
+export {
+  DBusErrorName,
+  FinishedStatus,
+  type Confirmation,
+  type FinishedReason,
+} from "./constants.ts";
+export type {
+  StandardJSONSchemaV1,
+  StandardSchemaV1,
+} from "./standard-schema.ts";
+export type * from "./types.ts";
