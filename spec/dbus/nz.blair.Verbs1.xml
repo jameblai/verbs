@@ -12,6 +12,9 @@
       providers and call their actions. Providers use only
       ``NotifyActionsChanged``.
 
+      Clients MUST ignore signals that do not come from the current unique
+      owner of ``nz.blair.Verbs``.
+
       The broker MUST reject every method except ``SetName`` from a caller
       with an empty app ID with ``org.freedesktop.DBus.Error.AccessDenied``.
 
@@ -28,13 +31,15 @@
         @app_id: The app ID to use for this D-Bus connection.
 
         Lets an unsandboxed client choose its app ID. It MUST be called
-        before any other method, at most once per D-Bus connection. The
-        app ID is unverified.
+        before any other method, at most once per D-Bus connection. Child
+        processes do not inherit it. If the broker restarts, the client calls
+        it again.
 
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the caller
         is sandboxed or has already called a method, and with
         ``org.freedesktop.DBus.Error.InvalidArgs`` if no installed desktop
-        file has this app ID.
+        file has this app ID or it is the app ID of an installed Flatpak
+        application.
     -->
     <method name="SetName">
       <arg type="s" name="app_id" direction="in"/>
@@ -58,10 +63,6 @@
 
           Icon name from the desktop file, if any.
 
-        * ``verified`` (``b``)
-
-          Whether the provider's app ID is verified.
-
         * ``connected`` (``b``)
 
           Whether the client is connected to the provider.
@@ -73,12 +74,14 @@
 
     <!--
         RequestConnection:
-        @app_id: App ID of the provider, or the empty string to show a chooser.
+        @app_id: App ID of the provider, or the empty string.
         @options: Vardict with optional further information.
         @request_id: Identifier of the request.
 
-        Asks the user to connect the client to a provider. On success,
-        ``Finished`` carries the provider's ``app_id`` (``s``).
+        Asks the user to connect the client to a provider. For sandboxed
+        clients, and when @app_id is empty, the broker shows a chooser of
+        running providers, with @app_id pre-selected if it is running. On
+        success, ``Finished`` carries the provider's ``app_id`` (``s``).
 
         Supported keys in the @options vardict include:
 
@@ -117,12 +120,6 @@
         @actions: JSON array of the action definitions the client has
           approved.
 
-        Supported keys in the @options vardict include:
-
-        * ``locale`` (``s``)
-
-          BCP 47 language tag for titles and descriptions.
-
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the client
         is not connected to the provider.
     -->
@@ -136,7 +133,9 @@
         Invoke:
         @app_id: App ID of the provider.
         @action: Name of the action.
-        @arguments: JSON object with the arguments. At most 1 MiB.
+        @arguments: JSON object with the arguments. At most 1 MiB, with no
+          duplicate keys and no unpaired surrogate escapes. The broker
+          forwards its own serialization of it.
         @options: Vardict with optional further information.
         @request_id: Identifier of the request.
 
@@ -149,10 +148,6 @@
 
           Why the client calls the action, shown in an ``always`` prompt
           as the client's claim. At most 256 characters.
-
-        * ``locale`` (``s``)
-
-          BCP 47 language tag, passed to the provider.
 
         * ``activation_token`` (``s``)
 
@@ -177,9 +172,10 @@
         Cancel:
         @request_id: Identifier of the request.
 
-        Asks the broker to stop a request. A waiting prompt is closed, and a
-        running call is cancelled through the provider, which MAY finish it
-        anyway. ``Finished`` still follows.
+        Ends a request at once. ``Finished`` follows with reason
+        ``cancelled``. A waiting or queued prompt is closed; a call already
+        forwarded to the provider keeps running and its result is
+        discarded.
     -->
     <method name="Cancel">
       <arg type="s" name="request_id" direction="in"/>
@@ -190,7 +186,7 @@
 
         Called by a provider when its action list has changed. The broker
         fetches the list again. The broker MUST ignore the call unless it
-        comes from the current owner of a provider's app ID.
+        comes from a running provider's unique bus name.
     -->
     <method name="NotifyActionsChanged"/>
 
@@ -200,7 +196,9 @@
         @status: 0 for success, 1 if the user denied the request, 2 otherwise.
         @results: Vardict with the results.
 
-        Sent once for each request, to the client that made it.
+        Sent once for each request, to the client that made it. Clients
+        MUST ignore it unless it comes from the current unique owner of
+        ``nz.blair.Verbs``.
 
         Keys in the @results vardict, besides those of the method:
 
@@ -223,8 +221,8 @@
         ActionsChanged:
         @app_id: App ID of the provider.
 
-        Sent to each connected client when the actions it can see from the
-        provider have changed.
+        Sent to each connected client, never as a broadcast, when the
+        actions it can see from the provider have changed.
     -->
     <signal name="ActionsChanged">
       <arg type="s" name="app_id"/>
@@ -235,8 +233,8 @@
         @app_id: App ID of the provider.
         @connected: Whether the client is now connected.
 
-        Sent to the client when its connection is created, revoked or no
-        longer applies.
+        Sent to the client, never as a broadcast, when its connection is
+        created or revoked.
     -->
     <signal name="ConnectionChanged">
       <arg type="s" name="app_id"/>

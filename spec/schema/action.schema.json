@@ -10,7 +10,7 @@
   "properties": {
     "name": {
       "type": "string",
-      "description": "Identifier, unique within the provider. MUST NOT be empty, longer than 1024 bytes in UTF-8, or contain U+0000. SHOULD be 1 to 128 characters of A-Z, a-z, 0-9, _, - and ., as in MCP.",
+      "description": "Identifier, unique within the provider. MUST NOT be empty, longer than 1024 bytes in UTF-8 (checked outside this schema), or contain U+0000. SHOULD be 1 to 128 characters of A-Z, a-z, 0-9, _, - and ., as in MCP.",
       "minLength": 1,
       "not": {
         "pattern": "\u0000"
@@ -18,33 +18,39 @@
     },
     "title": {
       "type": "string",
-      "description": "Human-readable name, localized."
+      "description": "Human-readable name, in the session's language."
     },
     "description": {
       "type": "string",
-      "description": "What the action does and when to use it, for clients and users. Localized."
+      "description": "What the action does and when to use it, for clients and users, in the session's language."
     },
     "inputSchema": {
       "type": "object",
-      "description": "JSON Schema for the call arguments, with type object. Uses JSON Schema 2020-12 unless $schema says otherwise. Providers validate arguments against it.",
+      "description": "JSON Schema for the call arguments, with type object. MUST use JSON Schema 2020-12. Providers validate arguments against it.",
       "required": [
         "type"
       ],
       "properties": {
         "type": {
           "const": "object"
+        },
+        "$schema": {
+          "const": "https://json-schema.org/draft/2020-12/schema"
         }
       }
     },
     "outputSchema": {
       "type": "object",
-      "description": "JSON Schema for structuredContent in the result, with type object. Uses JSON Schema 2020-12 unless $schema says otherwise.",
+      "description": "JSON Schema for structuredContent in the result, with type object. MUST use JSON Schema 2020-12.",
       "required": [
         "type"
       ],
       "properties": {
         "type": {
           "const": "object"
+        },
+        "$schema": {
+          "const": "https://json-schema.org/draft/2020-12/schema"
         }
       }
     },
@@ -80,7 +86,7 @@
     },
     "icons": {
       "type": "array",
-      "description": "MCP icons. Passed to clients unchanged."
+      "description": "MCP icons. Passed to clients unchanged. The broker does not fetch icon URLs."
     },
     "_meta": {
       "type": "object",

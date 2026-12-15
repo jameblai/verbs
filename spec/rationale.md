@@ -70,7 +70,7 @@ widely adopted.
   client and provider inventing its own.
 - **Prompts every client gets** without writing its own, which the client
   cannot draw or fake.
-- **Real enforcement for verified clients.** For unverified clients the broker
+- **Real enforcement for sandboxed clients.** For unsandboxed clients the broker
   still gives one consistent consent model, but cannot stop a malicious
   program.
 
@@ -78,20 +78,24 @@ Without a broker, each provider would have to identify callers, store
 permissions and draw prompts itself, and a sandboxed client would need a
 separate permission for every application it calls.
 
-## Why "verified" means confined
+## Why there is no trust label
 
-A sandbox proves which application is calling, but some sandboxed
-applications have permissions that let them act outside the sandbox, such as
-access to the whole session bus, to the user's home directory, or to services
-that inject input or start programs on the host. Prompts and connections only
-protect the user against applications that cannot do that, so Verbs uses a
-single label: an app ID is verified only if it comes from a sandbox that
-actually confines the application.
+An earlier draft labelled app IDs as verified or unverified, and counted a
+Flatpak as verified only if none of its permissions let it escape the
+sandbox. Keeping that list right was hard, it marked most Flathub
+applications unverified, and users would have learned to ignore the label.
 
-Only Flatpak qualifies today. Its metadata lists every permission and the
-application cannot change it. Snap does not expose how an application is
-confined, and Linyaps metadata lists no permissions while its containers share
-the user's home directory and the unfiltered session bus.
+Verbs follows xdg-desktop-portal instead. A sandboxed application's app ID
+comes from its sandbox and cannot be faked; an unsandboxed application's comes
+from its systemd unit or `SetName` and can be chosen freely. Portal dialogs
+show no trust label, and portals do not judge a Flatpak's permissions, which
+Flathub review and the user's decision to install already cover. Unsandboxed
+programs running as the user can do anything the user can, so no desktop
+component treats them as a boundary.
+
+One rule remains: an unsandboxed program cannot use the app ID of an installed
+Flatpak, so that a script cannot appear as a sandboxed client or provider in a
+prompt by accident or on purpose.
 
 ## Why remote desktop is out of scope
 
@@ -106,8 +110,10 @@ and is future work.
 The bus never times out a waiting call, but GDBus, libdbus and many bindings
 give up after 25 seconds by default, and a call waiting for the user easily
 takes longer. Returning a request ID at once and sending the result as a
-signal to that client alone works with every library's defaults, needs no
-subscription, and passes the Flatpak D-Bus proxy without extra permissions.
+signal to that client alone works with every library's defaults and passes
+the Flatpak D-Bus proxy without extra permissions. The bus delivers such a
+signal without a match rule, but most libraries, GDBus among them, only hand
+signals to the application if it has subscribed to them.
 Between the broker and a provider, the broker is the caller and waits without
 a timeout, so providers implement `Invoke` as an ordinary method.
 
@@ -124,14 +130,6 @@ state only the application knows:
 
 The cost is that only running providers can be listed or called. Starting
 providers on demand is future work.
-
-## Why connections remember verification
-
-Connections are stored by app ID, and an unsandboxed program can claim any
-app ID. A connection approved while the client and provider were verified
-does not carry over to an unverified program with the same app ID, so an
-unsandboxed program cannot use connections approved for a sandboxed
-application.
 
 ## Why JSON in D-Bus strings
 
@@ -162,7 +160,9 @@ extra complexity would not buy a real guarantee.
 The list of applications installed says things about the user, such as which
 password manager, health or finance applications they use. A sandboxed client
 only learns about providers it is connected to, and connects to new ones
-through a chooser, as the FileChooser portal does for files.
+through a chooser, as the FileChooser portal does for files. The chooser opens
+even when the client names an application, so the client cannot probe whether
+an application is installed or running.
 
 ## Relationship to MCP
 

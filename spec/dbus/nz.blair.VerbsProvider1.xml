@@ -15,7 +15,8 @@
 
       Every method call and property read MUST be rejected with
       ``org.freedesktop.DBus.Error.AccessDenied`` unless it comes from the
-      current owner of ``nz.blair.Verbs``.
+      current owner of ``nz.blair.Verbs``. Calls arrive at the provider's
+      unique bus name.
 
       This documentation describes version 1 of this interface.
   -->
@@ -24,13 +25,9 @@
     <!--
         ListActions:
         @options: Vardict with optional further information.
-        @actions: JSON array of action definitions. At most 4 MiB.
-
-        Supported keys in the @options vardict include:
-
-        * ``locale`` (``s``)
-
-          BCP 47 language tag for titles and descriptions.
+        @actions: JSON array of action definitions, with titles and
+          descriptions in the session's language. A list larger than 4 MiB
+          is treated as empty.
     -->
     <method name="ListActions">
       <arg type="a{sv}" name="options" direction="in"/>
@@ -45,7 +42,7 @@
           validate it against the action's ``inputSchema``.
         @context: Vardict with information about the call.
         @result: JSON result, in the shape of an MCP ``CallToolResult``.
-          At most 1 MiB.
+          A result larger than 1 MiB ends the call with reason ``failed``.
 
         Runs an action and replies when it is done. The broker waits
         without a timeout. An action that ran but failed returns a result
@@ -55,17 +52,12 @@
         Keys in the @context vardict:
 
         * ``caller_app_id`` (``s``)
-        * ``caller_verified`` (``b``)
-        * ``confirmed`` (``b``)
 
-          True if the user allowed an ``always`` prompt for this call.
+          For display and logging. The broker has already checked access.
 
-        * ``locale`` (``s``)
         * ``activation_token`` (``s``)
 
           Only present if the client passed one.
-
-        These keys are for display and logging, not for security decisions.
     -->
     <method name="Invoke">
       <arg type="s" name="call_id" direction="in"/>
@@ -73,17 +65,6 @@
       <arg type="s" name="arguments" direction="in"/>
       <arg type="a{sv}" name="context" direction="in"/>
       <arg type="s" name="result" direction="out"/>
-    </method>
-
-    <!--
-        Cancel:
-        @call_id: Identifier of the call.
-
-        Asks the provider to stop a call. The provider MAY finish it anyway,
-        and still replies to ``Invoke``.
-    -->
-    <method name="Cancel">
-      <arg type="s" name="call_id" direction="in"/>
     </method>
 
     <property name="version" type="u" access="read"/>
