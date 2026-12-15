@@ -10,6 +10,7 @@ use zbus::Connection;
 pub struct Env {
     pub dir: tempfile::TempDir,
     pub prompter: Arc<ScriptedPrompter>,
+    pub deny_cooldown: Duration,
     pub broker: Option<Broker>,
 }
 
@@ -18,7 +19,7 @@ impl Env {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("data/applications")).unwrap();
         std::fs::create_dir_all(dir.path().join("flatpak/app")).unwrap();
-        Env { dir, prompter: ScriptedPrompter::new(answer), broker: None }
+        Env { dir, prompter: ScriptedPrompter::new(answer), deny_cooldown: Duration::ZERO, broker: None }
     }
 
     pub fn paths(&self) -> Paths {
@@ -43,6 +44,10 @@ impl Env {
         .unwrap();
     }
 
+    pub fn remove_desktop_file(&self, app_id: &str) {
+        std::fs::remove_file(self.dir.path().join("data/applications").join(format!("{app_id}.desktop"))).unwrap();
+    }
+
     pub fn add_installed_flatpak(&self, app_id: &str) {
         std::fs::create_dir_all(self.dir.path().join("flatpak/app").join(app_id)).unwrap();
     }
@@ -65,7 +70,7 @@ impl Env {
             paths: self.paths(),
             state_dir: self.state_dir(),
             prompter: self.prompter.clone(),
-            deny_cooldown: Duration::ZERO,
+            deny_cooldown: self.deny_cooldown,
             desktop_rescan_interval: Duration::from_millis(100),
         };
         let conn = Connection::session().await.unwrap();

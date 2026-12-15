@@ -289,9 +289,9 @@ class ClientImpl extends EventEmitter implements Client {
   ): Promise<Results> {
     const { signal } = options;
     if (this.#closed) throw new Error("client is closed");
+    await this.#ensureName();
     if (signal?.aborted)
       throw requestFailed("cancelled", "aborted by the client");
-    await this.#ensureName();
     const requestId = randomBytes(16).toString("hex");
     const requestOptions: Results = {};
     if (options.reason !== undefined)

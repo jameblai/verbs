@@ -80,3 +80,25 @@ pub fn parse_action_list(text: &str) -> Vec<Action> {
     candidates.retain(|a| counts[a.name.as_str()] == 1);
     candidates
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_name_is_title_then_annotations_title_then_name() {
+        let list = parse_action_list(
+            r#"[{"name":"a","title":"Title","annotations":{"title":"Annotated"},"inputSchema":{"type":"object"}},
+                {"name":"b","annotations":{"title":"Annotated"},"inputSchema":{"type":"object"}},
+                {"name":"c","inputSchema":{"type":"object"}}]"#,
+        );
+        let shown: Vec<&str> = list.iter().map(|a| a.display_name.as_str()).collect();
+        assert_eq!(shown, ["Title", "Annotated", "c"]);
+    }
+
+    #[test]
+    fn declared_arguments_come_from_input_schema_properties() {
+        let list = parse_action_list(r#"[{"name":"a","inputSchema":{"type":"object","properties":{"to":{},"n":{}}}}]"#);
+        assert_eq!(list[0].declared_args, ["to", "n"]);
+    }
+}

@@ -1,9 +1,10 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use verbs_broker::actions::parse_action_list;
 use verbs_broker::desktop::{DesktopIndex, Paths};
-use verbs_broker::{identity, json, unit};
+use verbs_broker::identity::{self, Kind};
+use verbs_broker::{json, unit};
 
 fn check_cases(file: &str, failure: impl Fn(&Value) -> Option<String>) {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance").join(file);
@@ -51,46 +52,62 @@ fn unit_names_json() {
     });
 }
 
-#[test]
-fn unit_app_id_needs_desktop_file_and_not_flatpak() {
-    let d = tempfile::tempdir().unwrap();
-    let apps = d.path().join("data/applications");
-    std::fs::create_dir_all(&apps).unwrap();
-    std::fs::write(apps.join("org.example.Mail.desktop"), "[Desktop Entry]\nName=Mail\n").unwrap();
-    std::fs::write(apps.join("org.example.Flat.desktop"), "[Desktop Entry]\nName=Flat\n").unwrap();
-    std::fs::create_dir_all(d.path().join("flatpak/app/org.example.Flat")).unwrap();
-    let paths = Paths {
-        data_home: d.path().join("data"),
+fn paths_in(d: &Path) -> Paths {
+    Paths {
+        data_home: d.join("data"),
         data_dirs: vec![],
-        flatpak_installations: vec![d.path().join("flatpak")],
-        proc_root: d.path().join("proc"),
-    };
+        flatpak_installations: vec![d.join("flatpak")],
+        proc_root: d.join("proc"),
+    }
+}
+
+fn write(path: PathBuf, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn cgroup(unit: &str) -> String {
+    format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}\n")
+}
+
+#[test]
+fn unit_app_id_needs_a_desktop_file_and_is_never_an_installed_flatpak() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path().join("data/applications/org.example.Mail.desktop"), "[Desktop Entry]\nName=Mail\n");
+    write(d.path().join("data/applications/org.example.Flat.desktop"), "[Desktop Entry]\nName=Flat\n");
+    std::fs::create_dir_all(d.path().join("flatpak/app/org.example.Flat")).unwrap();
+    let paths = paths_in(d.path());
     let index = DesktopIndex::scan(&paths);
-    let cg = |unit: &str| format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}\n");
-    assert_eq!(identity::host_app_id(&paths, &index, &cg("app-gnome-org.example.Mail-1.scope")), "org.example.Mail");
-    assert_eq!(identity::host_app_id(&paths, &index, &cg("app-gnome-org.example.Other-1.scope")), "");
-    assert_eq!(identity::host_app_id(&paths, &index, &cg("app-flatpak-org.example.Flat-42.scope")), "");
+    let app_id = |unit| identity::host_app_id(&paths, &index, &cgroup(unit));
+    assert_eq!(app_id("app-gnome-org.example.Mail-1.scope"), "org.example.Mail");
+    assert_eq!(app_id("app-gnome-org.example.Other-1.scope"), "");
+    assert_eq!(app_id("app-gnome-org.example.Flat-1.scope"), "");
+    assert_eq!(app_id("app-flatpak-org.example.Flat-42.scope"), "");
+}
 
+#[test]
+fn processes_are_identified_as_flatpak_other_sandbox_or_host() {
+    let d = tempfile::tempdir().unwrap();
+    write(d.path().join("data/applications/org.example.Mail.desktop"), "[Desktop Entry]\nName=Mail\n");
     let proc_ = d.path().join("proc");
-    std::fs::create_dir_all(proc_.join("10/root")).unwrap();
-    std::fs::write(proc_.join("10/root/.flatpak-info"), "[Application]\nname=org.example.Flat\n").unwrap();
-    std::fs::write(proc_.join("10/cgroup"), cg("app-flatpak-org.example.Flat-42.scope")).unwrap();
+    let mail_unit = cgroup("app-gnome-org.example.Mail-1.scope");
+    write(proc_.join("10/root/.flatpak-info"), "[Application]\nname=org.example.Flat\n[Instance]\nname=nope\n");
+    write(proc_.join("10/cgroup"), &mail_unit);
+    write(proc_.join("11/cgroup"), &cgroup("snap.foo.foo-1.scope"));
     std::fs::create_dir_all(proc_.join("11/root")).unwrap();
-    std::fs::write(proc_.join("11/cgroup"), cg("snap.foo.foo-1.scope")).unwrap();
+    write(proc_.join("12/cgroup"), &mail_unit);
     std::fs::create_dir_all(proc_.join("12/root")).unwrap();
-    std::fs::write(proc_.join("12/cgroup"), cg("app-gnome-org.example.Mail-1.scope")).unwrap();
-    std::fs::create_dir_all(proc_.join("13/root")).unwrap();
-    std::fs::write(proc_.join("13/root/.linyaps"), "{}").unwrap();
-    std::fs::write(proc_.join("13/cgroup"), cg("app-gnome-org.example.Mail-1.scope")).unwrap();
-
-    let id = identity::identify_pid(&paths, &index, 10);
-    assert_eq!((id.kind, id.app_id.as_str()), (identity::Kind::Flatpak, "org.example.Flat"));
-    let id = identity::identify_pid(&paths, &index, 11);
-    assert_eq!((id.kind, id.app_id.as_str()), (identity::Kind::OtherSandbox, ""));
-    let id = identity::identify_pid(&paths, &index, 12);
-    assert_eq!((id.kind, id.app_id.as_str()), (identity::Kind::Host, "org.example.Mail"));
-    let id = identity::identify_pid(&paths, &index, 13);
-    assert_eq!((id.kind, id.app_id.as_str()), (identity::Kind::OtherSandbox, ""));
-    let id = identity::identify_pid(&paths, &index, 99);
-    assert_eq!(id.kind, identity::Kind::Unknown);
+    write(proc_.join("13/root/.linyaps"), "{}");
+    write(proc_.join("13/cgroup"), &mail_unit);
+    let paths = paths_in(d.path());
+    let index = DesktopIndex::scan(&paths);
+    let id = |pid| {
+        let i = identity::identify_pid(&paths, &index, pid);
+        (i.kind, i.app_id)
+    };
+    assert_eq!(id(10), (Kind::Flatpak, "org.example.Flat".into()));
+    assert_eq!(id(11), (Kind::OtherSandbox, String::new()));
+    assert_eq!(id(12), (Kind::Host, "org.example.Mail".into()));
+    assert_eq!(id(13), (Kind::OtherSandbox, String::new()));
+    assert_eq!(id(99), (Kind::Unknown, String::new()));
 }

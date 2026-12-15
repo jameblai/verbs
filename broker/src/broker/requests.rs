@@ -193,6 +193,7 @@ impl Inner {
                 st.prompts_by_client_app_id.entry(c.key.app_id.clone()).or_default().call_prompt_turn.clone()
             };
             let answer = tokio::select! {
+                biased;
                 _ = owner_gone.cancelled() => return Outcome::failed(APP_QUIT),
                 _ = self.until_changed(&c, &unique, &action, &actions_replaced) => return Outcome::failed(ACTION_CHANGED),
                 a = async {

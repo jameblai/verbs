@@ -114,89 +114,74 @@ fn quoted_block(out: &mut String, text: &str) {
     }
 }
 
+fn says(out: &mut String, client: &str, reason: &Option<String>) {
+    if let Some(r) = reason {
+        out.push_str(&format!("\n{client} says:\n"));
+        quoted_block(out, r);
+    }
+}
+
 pub fn chooser_text(p: &ChooserPrompt) -> String {
-    let mut s = format!("=== Verbs: choose an application ===\n{} wants to use an application.\n", visible(&p.client_name, false));
+    let client = visible(&p.client_name, false);
+    let mut s = format!("Which app should {client} use?\n");
     if p.providers.is_empty() {
-        s.push_str("No applications that offer actions are running.\n");
+        s.push_str("  No apps with actions are running.\n");
     }
     for (i, pr) in p.providers.iter().enumerate() {
-        s.push_str(&format!("  {}. {} ({})\n", i + 1, visible(&pr.name, false), visible(&pr.app_id, false)));
+        let name = visible(&pr.name, false);
+        let shared = p.providers.iter().filter(|o| o.name == pr.name).count() > 1;
+        let id = if shared { format!(" ({})", visible(&pr.app_id, false)) } else { String::new() };
+        s.push_str(&format!("  {}. {name}{id}\n", i + 1));
     }
-    if let Some(r) = &p.reason {
-        s.push_str(&format!("Reason given by {} (the app's own claim):\n", visible(&p.client_name, false)));
-        quoted_block(&mut s, r);
-    }
+    says(&mut s, &client, &p.reason);
     s
 }
 
 pub fn connection_text(p: &ConnectionPrompt) -> String {
     let client = visible(&p.client_name, false);
     let provider = visible(&p.provider_name, false);
-    let mut s = format!("=== Verbs: connection request ===\nAllow {client} to use {provider}?\n\n");
+    let mut s = format!("Allow {client} to use {provider}?\n");
     let groups = [
-        (
-            Level::None,
-            format!("{client} can do these without asking you. What they return may be sent off this device:"),
-        ),
-        (Level::Prompt, format!("{provider} recommends that {client} asks you before:")),
-        (Level::Always, format!("You will be asked each time before {client} can:")),
+        (Level::None, "Without asking you:".to_string()),
+        (Level::Prompt, format!("{provider} suggests asking you first:")),
+        (Level::Always, "Asks you every time:".to_string()),
     ];
     for (level, heading) in groups {
         let names: Vec<String> = p.actions.iter().filter(|(l, _)| *l == level).map(|(_, n)| visible(n, false)).collect();
         if !names.is_empty() {
-            s.push_str(&heading);
-            s.push('\n');
-            for n in names {
-                s.push_str(&format!("  - {n}\n"));
-            }
+            s.push_str(&format!("\n{heading}\n  {}\n", names.join(", ")));
         }
     }
     if p.actions.is_empty() {
-        s.push_str(&format!("{provider} offers no actions right now.\n"));
+        s.push_str(&format!("\n{provider} offers no actions right now.\n"));
     }
-    if let Some(r) = &p.reason {
-        s.push_str(&format!("\nReason given by {client} (the app's own claim):\n"));
-        quoted_block(&mut s, r);
-    }
+    says(&mut s, &client, &p.reason);
     s
 }
 
 pub fn call_text(p: &CallPrompt) -> String {
     let client = visible(&p.client_name, false);
     let provider = visible(&p.provider_name, false);
-    let mut s = format!(
-        "=== Verbs: action request ===\n[1] Allow {client} to use the action \"{}\" of {provider}?\n",
-        visible(&p.action_name, false)
-    );
-    s.push_str(&format!("\n[2] Description of the action, from {provider}:\n"));
-    match &p.description {
-        Some(d) => quoted_block(&mut s, d),
-        None => s.push_str("  (none)\n"),
+    let mut s = format!("Allow {client} to use \"{}\" in {provider}?\n", visible(&p.action_name, false));
+    if let Some(d) = &p.description {
+        s.push('\n');
+        quoted_block(&mut s, d);
     }
-    s.push_str("\n[3] Arguments:\n");
-    if p.arguments.is_empty() {
-        s.push_str("  (none)\n");
+    if !p.arguments.is_empty() {
+        s.push('\n');
     }
     for a in &p.arguments {
-        let mark = if a.declared { "" } else { " [not declared by the action]" };
-        s.push_str(&format!("  {}{mark}: {}\n", visible(&a.name, false), a.value));
+        let mark = if a.declared { String::new() } else { format!("   (not expected by {provider})") };
+        s.push_str(&format!("  {}: {}{mark}\n", visible(&a.name, false), a.value));
     }
-    s.push_str(&format!("\n[4] Reason given by {client} (the app's own claim):\n"));
-    match &p.reason {
-        Some(r) => quoted_block(&mut s, r),
-        None => s.push_str("  (none)\n"),
-    }
+    says(&mut s, &client, &p.reason);
     s
 }
 
 pub fn not_running_text(p: &NotRunningPrompt) -> String {
-    format!(
-        "=== Verbs ===\n{} wants to use {}, which is not running.\nOpen {} first, then ask {} again.\n",
-        visible(&p.client_name, false),
-        visible(&p.provider_name, false),
-        visible(&p.provider_name, false),
-        visible(&p.client_name, false)
-    )
+    let client = visible(&p.client_name, false);
+    let provider = visible(&p.provider_name, false);
+    format!("{client} wants to use {provider}, which is not open.\nOpen {provider}, then ask {client} again.\n")
 }
 
 struct TtyPrompter {
@@ -278,7 +263,7 @@ impl Prompter for TtyPrompter {
             let n = p.providers.len();
             let ids: Vec<String> = p.providers.iter().map(|x| x.app_id.clone()).collect();
             let r = self
-                .ask(chooser_text(&p), "Type the number of an application, or \"cancel\":", move |s| {
+                .ask(chooser_text(&p), "Type a number, or cancel:", move |s| {
                     if s.eq_ignore_ascii_case("cancel") {
                         return Some(Choice::Cancelled);
                     }
@@ -292,13 +277,13 @@ impl Prompter for TtyPrompter {
 
     fn connect(&self, p: ConnectionPrompt) -> BoxFuture<'_, Answer> {
         Box::pin(async move {
-            self.ask(connection_text(&p), "Type \"allow\" or \"deny\":", allow_or_deny).await.unwrap_or(Answer::Unavailable)
+            self.ask(connection_text(&p), "allow / deny:", allow_or_deny).await.unwrap_or(Answer::Unavailable)
         })
     }
 
     fn call(&self, p: CallPrompt) -> BoxFuture<'_, Answer> {
         Box::pin(async move {
-            self.ask(call_text(&p), "Type \"allow\" or \"deny\":", allow_or_deny).await.unwrap_or(Answer::Unavailable)
+            self.ask(call_text(&p), "allow / deny:", allow_or_deny).await.unwrap_or(Answer::Unavailable)
         })
     }
 
@@ -335,10 +320,10 @@ mod tests {
             ],
             reason: Some("because".into()),
         });
-        assert!(t.contains("[1] Allow Claude to use the action \"Send email\" of Mail?"));
+        assert!(t.starts_with("Allow Claude to use \"Send email\" in Mail?"));
         assert!(t.contains("Sends\\u{1b}[2J"));
-        assert!(t.contains("x [not declared by the action]: 1e400"));
-        assert!(t.contains("(the app's own claim)"));
+        assert!(t.contains("x: 1e400   (not expected by Mail)"));
+        assert!(t.contains("Claude says:\n  | because"));
         assert!(!t.contains('\u{1b}'));
     }
 
@@ -350,9 +335,20 @@ mod tests {
             actions: vec![(Level::None, "Search".into()), (Level::Always, "Send email".into())],
             reason: None,
         });
-        assert!(t.contains("Claude can do these without asking you"));
-        assert!(t.contains("You will be asked each time before Claude can:\n  - Send email"));
-        assert!(!t.contains("recommends"));
+        assert!(t.contains("Without asking you:\n  Search"));
+        assert!(t.contains("Asks you every time:\n  Send email"));
+        assert!(!t.contains("suggests"));
+    }
+
+    #[test]
+    fn chooser_shows_app_ids_only_for_shared_names() {
+        let choice = |id: &str, name: &str| ProviderChoice { app_id: id.into(), name: name.into() };
+        let t = chooser_text(&ChooserPrompt {
+            client_name: "Claude".into(),
+            providers: vec![choice("org.a.Mail", "Mail"), choice("org.b.Mail", "Mail"), choice("org.c.Files", "Files")],
+            reason: None,
+        });
+        assert!(t.contains("1. Mail (org.a.Mail)\n  2. Mail (org.b.Mail)\n  3. Files\n"));
     }
 
     #[test]

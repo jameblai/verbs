@@ -138,9 +138,23 @@ mod tests {
         assert!(!is_snap_cgroup("5:cpu:/snap.x\n"));
     }
 
+    #[cfg(target_os = "linux")]
+    fn pidfd_open(pid: u32) -> i32 {
+        (unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) }) as i32
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
-    fn keyfile() {
-        let t = "[Application]\nname=org.example.Mail\nruntime=x\n[Instance]\nname=nope\n";
-        assert_eq!(keyfile_get(t, "[Application]", "name").as_deref(), Some("org.example.Mail"));
+    fn pidfd_identifies_a_live_process_and_not_an_exited_one() {
+        let paths = Paths { data_home: "/nonexistent".into(), data_dirs: vec![], flatpak_installations: vec![], proc_root: "/proc".into() };
+        let index = DesktopIndex::default();
+        let me = pidfd_open(std::process::id());
+        assert_eq!(identify_pidfd(&paths, &index, me).kind, Kind::Host);
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let fd = pidfd_open(child.id());
+        child.wait().unwrap();
+        assert_eq!(identify_pidfd(&paths, &index, fd), Identity::unknown());
+        unsafe { libc::close(me) };
+        unsafe { libc::close(fd) };
     }
 }

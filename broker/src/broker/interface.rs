@@ -74,6 +74,7 @@ fn spawn_request(
     tokio::spawn(async move {
         sent.await;
         let outcome = tokio::select! {
+            biased;
             _ = cancel.cancelled() => return,
             o = outcome => o,
         };
@@ -149,6 +150,9 @@ impl VerbsInterface {
             check_request_id_free(&st, &sender, &request_id)?;
             if Inner::open_requests(&st, &key.app_id, true) >= MAX_OPEN_CONNECTION_REQUESTS {
                 return Err(fdo::Error::LimitsExceeded("a connection request is already open".into()));
+            }
+            if Inner::open_requests(&st, &key.app_id, false) >= MAX_OPEN_REQUESTS {
+                return Err(fdo::Error::LimitsExceeded("too many open requests".into()));
             }
             add_request(&mut st, &sender, &request_id, &key.app_id, true)
         };
@@ -261,6 +265,7 @@ impl VerbsInterface {
 
     async fn notify_actions_changed(&self, #[zbus(header)] hdr: Header<'_>) -> fdo::Result<()> {
         let sender = sender_of(&hdr)?;
+        self.inner.ensure_peer(&sender).await;
         let name = {
             let mut st = self.inner.state.lock().unwrap();
             if let Some(p) = st.peers.get_mut(&sender) {

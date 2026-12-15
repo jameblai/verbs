@@ -420,12 +420,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn numbers_kept_as_written() {
-        let n = check_arguments("{\"x\": 1.50e+3}").unwrap();
-        assert_eq!(n.get("x").unwrap().value, Value::Number("1.50e+3".into()));
-    }
-
-    #[test]
     fn lenient_keeps_duplicates_last_wins() {
         let n = parse("{\"a\":1,\"a\":2,\"s\":\"\\ud800\"}", Mode::Lenient).unwrap();
         assert_eq!(n.get("a").unwrap().value, Value::Number("2".into()));

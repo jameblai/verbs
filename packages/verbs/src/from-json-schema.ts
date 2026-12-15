@@ -15,6 +15,7 @@ export function fromJsonSchema<T extends JsonObject = JsonObject>(
 ): ActionSchema<T> {
   ajv ??= new Ajv2020({ strict: false, validateFormats: false, logger: false });
   const validate = ajv.compile(jsonSchema);
+  ajv.removeSchema(jsonSchema);
   const convert = ({ target }: StandardJSONSchemaV1.Options): ObjectSchema => {
     if (target !== "draft-2020-12")
       throw new TypeError(`fromJsonSchema cannot convert to ${target}`);

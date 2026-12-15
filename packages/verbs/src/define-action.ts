@@ -26,6 +26,12 @@ export type ActionSchema<Input = unknown, Output = Input> = StandardSchemaV1<
 > &
   StandardJSONSchemaV1<Input, Output>;
 
+type DefinitionWithoutName = {
+  [
+    K in keyof ActionDefinition as K extends "name" ? never : K
+  ]: ActionDefinition[K];
+};
+
 /** What a handler learns about a call (Section 9.4). */
 export interface ActionContext {
   /** App ID of the calling client, for display and logging only. The broker has already checked access. */
@@ -73,7 +79,7 @@ export interface ActionOptions<
 /** An action made by {@link defineAction}, ready to pass to `createProvider`. */
 export interface Action {
   /** The action definition without its name, which is its key in the provider's actions. */
-  readonly definition: Omit<ActionDefinition, "name">;
+  readonly definition: DefinitionWithoutName;
   /**
    * Validates the arguments, runs the handler and builds the result, as an
    * `Invoke` does. Rejects when the handler throws anything but
@@ -101,7 +107,7 @@ export function defineAction<
       `confirmation must be "none", "prompt" or "always", not ${JSON.stringify(confirmation)}`,
     );
   }
-  const definition: Omit<ActionDefinition, "name"> = {
+  const definition: DefinitionWithoutName = {
     ...(title !== undefined && { title }),
     ...(description !== undefined && { description }),
     inputSchema: toObjectSchema(input, "input"),

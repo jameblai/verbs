@@ -112,38 +112,83 @@ mod tests {
     use super::*;
     use crate::actions::parse_action_list;
 
-    #[test]
-    fn visibility_rules() {
-        let v1 = parse_action_list(r#"[{"name":"a","inputSchema":{"type":"object"},"confirmation":"always"},{"name":"b","inputSchema":{"type":"object"},"confirmation":"none"}]"#);
+    fn actions(levels: &[(&str, &str)]) -> Vec<Action> {
+        let defs: Vec<String> = levels
+            .iter()
+            .map(|(n, l)| format!(r#"{{"name":"{n}","inputSchema":{{"type":"object"}},"confirmation":"{l}"}}"#))
+            .collect();
+        parse_action_list(&format!("[{}]", defs.join(",")))
+    }
+
+    fn approved(levels: &[(&str, &str)]) -> StoredConnection {
         let mut c = StoredConnection {
             client_app_id: "c.c".into(),
             client_sandboxed: false,
             provider_app_id: "p.p".into(),
             actions: BTreeMap::new(),
         };
-        c.approve(&v1);
-        assert_eq!(c.visible(&v1).len(), 2);
-        assert!(c.pending(&v1).is_empty());
-        let v2 = parse_action_list(r#"[{"name":"a","inputSchema":{"type":"object"},"confirmation":"none"},{"name":"b","inputSchema":{"type":"object"}},{"name":"n","inputSchema":{"type":"object"}}]"#);
-        let names: Vec<_> = c.visible(&v2).iter().map(|a| a.name.clone()).collect();
-        assert_eq!(names, vec!["b"]);
-        assert!(!c.pending(&v2).is_empty());
-        c.approve(&parse_action_list("[]"));
-        assert_eq!(c.actions.len(), 2);
+        c.approve(&actions(levels));
+        c
+    }
+
+    fn names(v: Vec<&Action>) -> Vec<&str> {
+        v.into_iter().map(|a| a.name.as_str()).collect()
     }
 
     #[test]
-    fn save_and_load() {
+    fn new_actions_wait_for_approval() {
+        let c = approved(&[("a", "none")]);
+        let now = actions(&[("a", "none"), ("b", "always")]);
+        assert_eq!(names(c.visible(&now)), ["a"]);
+        assert_eq!(names(c.pending(&now)), ["b"]);
+    }
+
+    #[test]
+    fn less_strict_levels_wait_for_approval_and_stricter_ones_apply_at_once() {
+        let c = approved(&[("loosened", "always"), ("tightened", "none")]);
+        let now = actions(&[("loosened", "prompt"), ("tightened", "always")]);
+        assert_eq!(names(c.visible(&now)), ["tightened"]);
+        assert_eq!(names(c.pending(&now)), ["loosened"]);
+    }
+
+    #[test]
+    fn approvals_outlive_absent_actions() {
+        let c = approved(&[("a", "prompt")]);
+        assert!(c.pending(&[]).is_empty());
+        for level in ["prompt", "always"] {
+            let back = actions(&[("a", level)]);
+            assert_eq!(names(c.visible(&back)), ["a"]);
+            assert!(c.pending(&back).is_empty());
+        }
+    }
+
+    #[test]
+    fn connection_applies_only_to_clients_sandboxed_the_same_way() {
         let d = tempfile::tempdir().unwrap();
-        let mut s = Store::load(&d.path().join("verbs"));
-        s.connections.push(StoredConnection {
-            client_app_id: "c.c".into(),
-            client_sandboxed: true,
-            provider_app_id: "p.p".into(),
-            actions: [("a".to_string(), Level::Prompt)].into(),
-        });
+        let mut s = Store::load(d.path());
+        s.connections.push(approved(&[]));
+        assert!(s.get(&ClientKey { app_id: "c.c".into(), sandboxed: false }, "p.p").is_some());
+        assert!(s.get(&ClientKey { app_id: "c.c".into(), sandboxed: true }, "p.p").is_none());
+    }
+
+    #[test]
+    fn saved_connections_load_back_and_are_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("verbs");
+        let mut s = Store::load(&dir);
+        s.connections.push(approved(&[("a", "prompt")]));
         s.save().unwrap();
-        let s2 = Store::load(&d.path().join("verbs"));
-        assert_eq!(s2.connections, s.connections);
+        assert_eq!(Store::load(&dir).connections, s.connections);
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&dir), mode(&dir.join("connections.json"))), (0o700, 0o600));
+    }
+
+    #[test]
+    fn unreadable_store_is_moved_aside() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("connections.json"), "{").unwrap();
+        assert!(Store::load(d.path()).connections.is_empty());
+        assert!(d.path().join("connections.json.bad").exists());
     }
 }

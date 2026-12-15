@@ -18,6 +18,7 @@ export function openBus({ busAddress }: BusOptions): Promise<Bus> {
   return new Promise((resolve, reject) => {
     bus.once("connect", () => {
       bus.removeListener("error", reject);
+      bus.setMaxListeners(0);
       resolve(bus);
     });
     bus.once("error", reject);
@@ -37,13 +38,23 @@ export async function callMethod(
   bus: Bus,
   { signature, body, ...call }: MethodCall,
 ): Promise<DBusMessage> {
-  const reply = await bus.call(
-    new Message({
-      ...call,
-      ...(signature ? { signature, body: body ?? [] } : {}),
-    }),
-  );
-  return reply!;
+  let onError!: (error: unknown) => void;
+  const failed = new Promise<never>((_, reject) => (onError = reject));
+  bus.once("error", onError);
+  try {
+    const reply = await Promise.race([
+      bus.call(
+        new Message({
+          ...call,
+          ...(signature ? { signature, body: body ?? [] } : {}),
+        }),
+      ),
+      failed,
+    ]);
+    return reply!;
+  } finally {
+    bus.removeListener("error", onError);
+  }
 }
 
 export function callBusDaemon(

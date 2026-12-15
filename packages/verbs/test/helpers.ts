@@ -1,4 +1,7 @@
 import { describe } from "bun:test";
+import { createServer, connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { appIdToObjectPath } from "../src/actions.ts";
 import {
   BROKER_BUS_NAME,
@@ -51,6 +54,30 @@ export function sendBrokerSignal(
   );
   sig.destination = destination;
   bus.send(sig);
+}
+
+/** A bus address that relays to the test bus until `cut` drops every connection made through it. */
+export async function relayBus(): Promise<{ busAddress: string; cut(): void }> {
+  const target = /unix:path=([^,]+)/.exec(
+    process.env["DBUS_SESSION_BUS_ADDRESS"] ?? "",
+  )?.[1];
+  if (!target) throw new Error("the test bus has no unix:path address");
+  const path = join(tmpdir(), `verbs-relay-${process.pid}-${Date.now()}`);
+  const sockets: Socket[] = [];
+  const server = createServer((down) => {
+    const up = connect(target);
+    sockets.push(down, up);
+    for (const s of [down, up]) s.on("error", () => undefined);
+    down.pipe(up).pipe(down);
+  });
+  await new Promise<void>((resolve) => server.listen(path, resolve));
+  return {
+    busAddress: `unix:path=${path}`,
+    cut() {
+      for (const s of sockets) s.destroy();
+      server.close();
+    },
+  };
 }
 
 export const tick = (ms = 50) => new Promise((r) => setTimeout(r, ms));

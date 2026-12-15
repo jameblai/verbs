@@ -7,7 +7,6 @@ use zbus::message::Type as MsgType;
 use zbus::zvariant::{OwnedValue, Value};
 use zbus::{Connection, MatchRule, Message, MessageStream};
 
-
 pub struct Client {
     pub conn: Connection,
     signals: MessageStream,
@@ -28,6 +27,10 @@ pub fn dict_str(d: &Dict, k: &str) -> Option<String> {
         Value::Str(s) => Some(s.to_string()),
         _ => None,
     })
+}
+
+pub fn reason(d: &Dict) -> Option<String> {
+    dict_str(d, "reason")
 }
 
 pub fn dict_bool(d: &Dict, k: &str) -> Option<bool> {
@@ -64,6 +67,10 @@ impl Client {
         self.conn.call_method(Some(BROKER), PATH, Some(IFACE), method, body).await
     }
 
+    pub async fn leave_bus(self) {
+        self.conn.close().await.unwrap();
+    }
+
     pub async fn set_name(&self, app_id: &str) -> zbus::Result<()> {
         self.call("SetName", &(app_id,)).await.map(|_| ())
     }
@@ -82,7 +89,15 @@ impl Client {
         if let Some(r) = reason {
             o.insert("reason", Value::from(r));
         }
+        self.request_connection_opts(id, app_id, o).await
+    }
+
+    pub async fn request_connection_opts(&self, id: &str, app_id: &str, o: HashMap<&str, Value<'_>>) -> zbus::Result<()> {
         self.call("RequestConnection", &(id, app_id, o)).await.map(|_| ())
+    }
+
+    pub async fn disconnect(&self, app_id: &str) -> zbus::Result<()> {
+        self.call("Disconnect", &(app_id,)).await.map(|_| ())
     }
 
     pub async fn list_actions(&self, app_id: &str) -> zbus::Result<String> {
@@ -156,19 +171,40 @@ impl Client {
         (status, results)
     }
 
-    pub async fn got_signal(&mut self, member: &str, wait: Duration) -> bool {
-        if self.unclaimed_signals.iter().any(|m| m.header().member().map(|x| x.as_str()) == Some(member)) {
+    pub async fn got_matching(&mut self, wait: Duration, pred: impl Fn(&Message) -> bool) -> bool {
+        if self.unclaimed_signals.iter().any(&pred) {
             return true;
         }
+        let signals = &mut self.signals;
+        let unclaimed = &mut self.unclaimed_signals;
         tokio::time::timeout(wait, async {
             loop {
-                let m = self.signals.next().await.unwrap().unwrap();
-                if m.header().member().map(|x| x.as_str()) == Some(member) {
+                let m = signals.next().await.unwrap().unwrap();
+                if pred(&m) {
                     return;
                 }
+                unclaimed.push_back(m);
             }
         })
         .await
         .is_ok()
+    }
+
+    pub async fn got_signal(&mut self, member: &str, wait: Duration) -> bool {
+        self.got_matching(wait, |m| m.header().member().map(|x| x.as_str()) == Some(member)).await
+    }
+
+    pub async fn got_finished(&mut self, id: &str, wait: Duration) -> bool {
+        self.got_matching(wait, |m| {
+            m.header().member().map(|x| x.as_str()) == Some("Finished")
+                && m.body().deserialize::<(String, u32, Dict)>().is_ok_and(|b| b.0 == id)
+        })
+        .await
+    }
+
+    /// Drops every signal received so far, after waiting `settle` for stragglers.
+    pub async fn forget_signals(&mut self, settle: Duration) {
+        let _ = self.got_matching(settle, |_| false).await;
+        self.unclaimed_signals.clear();
     }
 }

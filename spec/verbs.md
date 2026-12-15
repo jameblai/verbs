@@ -461,18 +461,15 @@ connected, it lists only the actions waiting for approval (Section 6.2). For exa
 ```text
 Allow Claude to use Mail?
 
-Claude can do these without asking you:
+Without asking you:
   Search messages, Read a message
-Mail recommends that Claude asks you before:
+Mail suggests asking you first:
   Archive a message, Move to trash, Create a draft
-You will be asked each time before Claude can:
+Asks you every time:
   Send email, Empty trash
 
-Reason given by Claude: "To help you sort and answer your email."
+Claude says: "To help you sort and answer your email."
 ```
-
-The first group SHOULD say plainly that those actions run without asking,
-because what they return may leave the device.
 
 ### 8.2 Call prompt
 
@@ -638,7 +635,8 @@ Both use only standard `org.freedesktop.DBus.Error` errors.
   them are running, except for providers they are connected to.
 - **Data leaving the device.** After one connection, a client can call `none`
   actions, such as reading mail, without further prompts, and may send what it
-  reads to remote services. The connection prompt says so (Section 8.1).
+  reads to remote services. Where results go once they reach the client is
+  up to the client.
 - **Logging.** The broker MUST NOT log arguments or results by default. It MAY
   keep a history the user can view of which client called which action and
   when.

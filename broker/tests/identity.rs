@@ -1,0 +1,124 @@
+#![allow(clippy::await_holding_lock)]
+
+mod common;
+
+use common::*;
+use verbs_broker::prompt::Answer;
+use zbus::zvariant::OwnedValue;
+
+async fn started() -> Env {
+    let mut env = Env::new(Answer::Allow);
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.add_installed_flatpak("org.example.Flat");
+    env.start().await;
+    env
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn caller_without_app_id_is_denied_every_method() {
+    let _bus = bus_name_lock();
+    let _env = started().await;
+    let c = Client::new().await;
+    let results = [
+        c.list_apps().await.map(|_| ()),
+        c.request_connection("r", MAIL, None).await,
+        c.disconnect(MAIL).await,
+        c.list_actions(MAIL).await.map(|_| ()),
+        c.invoke("i", MAIL, "search", "{}").await,
+        c.cancel("r").await,
+    ];
+    for r in results {
+        assert_eq!(err_name(&r.unwrap_err()), ACCESS_DENIED);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn caller_without_app_id_may_call_notify_actions_changed() {
+    let _bus = bus_name_lock();
+    let _env = started().await;
+    Client::new().await.call("NotifyActionsChanged", &()).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn standard_interfaces_work_before_set_name_and_do_not_block_it() {
+    let _bus = bus_name_lock();
+    let _env = started().await;
+    let c = Client::new().await;
+    let std_call = |iface: &'static str, method: &'static str| c.conn.call_method(Some(BROKER), PATH, Some(iface), method, &());
+    let version = c
+        .conn
+        .call_method(Some(BROKER), PATH, Some("org.freedesktop.DBus.Properties"), "Get", &(IFACE, "version"))
+        .await
+        .unwrap();
+    assert_eq!(u32::try_from(version.body().deserialize::<OwnedValue>().unwrap()).unwrap(), 1);
+    std_call("org.freedesktop.DBus.Peer", "Ping").await.unwrap();
+    std_call("org.freedesktop.DBus.Introspectable", "Introspect").await.unwrap();
+    c.set_name(ASSISTANT).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_name_after_another_method_is_denied() {
+    let _bus = bus_name_lock();
+    let _env = started().await;
+    let after_list_apps = Client::new().await;
+    let _ = after_list_apps.list_apps().await;
+    let after_notify = Client::new().await;
+    after_notify.call("NotifyActionsChanged", &()).await.unwrap();
+    for c in [after_list_apps, after_notify] {
+        assert_eq!(err_name(&c.set_name(ASSISTANT).await.unwrap_err()), ACCESS_DENIED);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_name_twice_is_denied() {
+    let _bus = bus_name_lock();
+    let _env = started().await;
+    let c = Client::named(ASSISTANT).await;
+    assert_eq!(err_name(&c.set_name("org.example.Other").await.unwrap_err()), ACCESS_DENIED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_name_rejects_names_that_are_not_bus_names() {
+    let _bus = bus_name_lock();
+    let _env = started().await;
+    let too_long = format!("org.{}", "a".repeat(252));
+    for bad in ["", "not a name", "org", ":1.5", "org..x", "org.1x", too_long.as_str()] {
+        let c = Client::new().await;
+        assert_eq!(err_name(&c.set_name(bad).await.unwrap_err()), INVALID_ARGS, "{bad:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_name_rejects_the_app_id_of_an_installed_flatpak() {
+    let _bus = bus_name_lock();
+    let _env = started().await;
+    let c = Client::new().await;
+    assert_eq!(err_name(&c.set_name("org.example.Flat").await.unwrap_err()), INVALID_ARGS);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_name_applies_to_its_own_connection_only() {
+    let _bus = bus_name_lock();
+    let _env = started().await;
+    let named = Client::named(ASSISTANT).await;
+    named.list_apps().await.unwrap();
+    let other = Client::new().await;
+    assert_eq!(err_name(&other.list_apps().await.unwrap_err()), ACCESS_DENIED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn prompts_name_apps_by_desktop_file_name_or_else_app_id() {
+    let _bus = bus_name_lock();
+    let mut env = Env::new(Answer::Allow);
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.add_desktop_file(ASSISTANT, "Assistant", false);
+    env.start().await;
+    let _p = start_provider(MAIL, MAIL_ACTIONS).await;
+    wait_until_running(MAIL, true).await;
+    for app_id in [ASSISTANT, "org.example.NoDesktopFile"] {
+        connected_client(&env, app_id).await;
+    }
+    let names: Vec<(String, String)> =
+        env.prompter.connection_prompts().into_iter().map(|p| (p.client_name, p.provider_name)).collect();
+    assert_eq!(names, [("Assistant".into(), "Mail".into()), ("org.example.NoDesktopFile".into(), "Mail".into())]);
+}
