@@ -11,3 +11,6 @@ Version 0.1 (draft).
 | [schema/action.schema.json](schema/action.schema.json) | JSON Schema for action definitions |
 
 Verbs is independent of freedesktop.org and xdg-desktop-portal.
+
+The [`conformance`](conformance) folder holds shared test cases that every
+implementation in this repository must pass.

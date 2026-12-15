@@ -1,0 +1,5 @@
+{
+  "name": "verbs-monorepo",
+  "private": true,
+  "workspaces": ["packages/*", "examples/*"]
+}
