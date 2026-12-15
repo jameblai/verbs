@@ -105,6 +105,12 @@ Verbs departs from the portal in one place: `SetName` needs no desktop file.
 The portal's Registry requires one, but unsandboxed callers are trusted
 anyway, and the requirement only makes scripts harder to write.
 
+Like the portal, the broker falls back to the caller's PID when the bus gives
+no `ProcessFD`. A PID can be reused while the broker reads it, but exploiting
+that needs a caller that exits yet keeps its D-Bus connection, and gains it
+nothing an unsandboxed process could not do anyway. Current buses provide
+`ProcessFD`, which cannot be reused.
+
 ## Why only Flatpak
 
 A broker that does not understand a sandbox sees its applications as

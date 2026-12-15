@@ -27,6 +27,7 @@ impl Drop for WaitingForPromptSlot {
 pub(super) struct InvokeTarget {
     pub(super) unique: String,
     pub(super) owner_gone: CancellationToken,
+    pub(super) actions_replaced: Arc<tokio::sync::Notify>,
     pub(super) action: Action,
 }
 
@@ -42,6 +43,7 @@ pub(super) struct InvokeCall {
 }
 
 const APP_QUIT: &str = "the application quit";
+const ACTION_CHANGED: &str = "the action or connection changed while the prompt was open";
 
 impl Inner {
     async fn is_installed_provider(self: &Arc<Self>, app_id: &str) -> bool {
@@ -62,8 +64,9 @@ impl Inner {
                 let st = self.state.lock().unwrap();
                 let mut v: Vec<ProviderChoice> = st
                     .providers
-                    .keys()
-                    .map(|id| ProviderChoice { app_id: id.clone(), name: st.index.display_name(id) })
+                    .iter()
+                    .filter(|(_, r)| r.listed)
+                    .map(|(id, _)| ProviderChoice { app_id: id.clone(), name: st.index.display_name(id) })
                     .collect();
                 v.sort_by(|a, b| a.app_id.cmp(&b.app_id));
                 v
@@ -84,24 +87,27 @@ impl Inner {
             return Outcome::failed("not an installed provider");
         }
 
-        let (already_connected_nothing_pending, running) = {
+        let (connected, running) = {
             let st = self.state.lock().unwrap();
-            let running = st.providers.get(&app_id).map(|r| (r.actions.clone(), r.owner_gone.clone()));
-            let conn = st.store.get(key, &app_id);
-            let ok = conn.is_some_and(|c| running.as_ref().is_none_or(|(acts, _)| !c.pending(acts)));
-            (ok, running)
+            let running = st.running(&app_id).map(|r| (r.actions.clone(), r.owner_gone.clone()));
+            let to_approve = st.store.get(key, &app_id).map(|c| match &running {
+                Some((acts, _)) => c.pending(acts).into_iter().cloned().collect(),
+                None => Vec::new(),
+            });
+            (to_approve, running)
         };
-        if already_connected_nothing_pending {
+        if connected.as_ref().is_some_and(|to_approve: &Vec<Action>| to_approve.is_empty()) {
             return Outcome::success("app_id", app_id);
         }
         let provider_name = self.display_name(&app_id);
-        let Some((actions, owner_gone)) = running else {
+        let Some((all_actions, owner_gone)) = running else {
             if key.sandboxed && !chosen {
                 self.cfg.prompter.not_running(NotRunningPrompt { client_name, provider_name }).await;
             }
             return Outcome::other("not_running");
         };
 
+        let actions: Vec<Action> = connected.unwrap_or_else(|| all_actions.to_vec());
         self.wait_out_denial_cooldown(&key.app_id).await;
         let prompt = ConnectionPrompt {
             client_name,
@@ -155,9 +161,21 @@ impl Inner {
         }
     }
 
-    fn still_connected_to(&self, c: &InvokeCall, unique: &str) -> bool {
+    /// Whether the call may still go ahead with the definition the prompt showed (spec Section 8.3).
+    fn still_as_shown(&self, c: &InvokeCall, unique: &str, shown: &Action) -> bool {
         let st = self.state.lock().unwrap();
-        st.store.get(&c.key, &c.app_id).is_some() && st.providers.get(&c.app_id).is_some_and(|r| r.unique == unique)
+        let (Some(conn), Some(r)) = (st.store.get(&c.key, &c.app_id), st.running(&c.app_id)) else { return false };
+        r.unique == unique && conn.visible(&r.actions).iter().any(|a| a.name == shown.name && a.raw == shown.raw)
+    }
+
+    async fn until_changed(&self, c: &InvokeCall, unique: &str, shown: &Action, replaced: &tokio::sync::Notify) {
+        loop {
+            let next = replaced.notified();
+            if !self.still_as_shown(c, unique, shown) {
+                return;
+            }
+            next.await;
+        }
     }
 
     pub(super) async fn run_invoke(
@@ -166,7 +184,7 @@ impl Inner {
         target: Option<InvokeTarget>,
         waiting_slot: Option<WaitingForPromptSlot>,
     ) -> Outcome {
-        let Some(InvokeTarget { unique, owner_gone, action }) = target else {
+        let Some(InvokeTarget { unique, owner_gone, actions_replaced, action }) = target else {
             return Outcome::other("not_running");
         };
         if action.level == Level::Always {
@@ -176,6 +194,7 @@ impl Inner {
             };
             let answer = tokio::select! {
                 _ = owner_gone.cancelled() => return Outcome::failed(APP_QUIT),
+                _ = self.until_changed(&c, &unique, &action, &actions_replaced) => return Outcome::failed(ACTION_CHANGED),
                 a = async {
                     let _permit = turn.acquire_owned().await;
                     self.wait_out_denial_cooldown(&c.key.app_id).await;
@@ -191,8 +210,8 @@ impl Inner {
                 }
                 Answer::Unavailable => return Outcome::other("prompt_unavailable"),
             }
-            if !self.still_connected_to(&c, &unique) || owner_gone.is_cancelled() {
-                return Outcome::failed("the connection or application went away");
+            if owner_gone.is_cancelled() || !self.still_as_shown(&c, &unique, &action) {
+                return Outcome::failed(ACTION_CHANGED);
             }
         }
 

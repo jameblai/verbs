@@ -322,7 +322,10 @@ async fn action_changes_and_stored_approvals() {
     assert_eq!(names(c.list_actions(MAIL).await.unwrap()), ["search", "gone", "send"]);
     assert_eq!(dict_bool(&c.app(MAIL).await, "pending"), Some(false));
     let stored = std::fs::read_to_string(env.state_dir().join("connections.json")).unwrap();
-    assert!(stored.contains("\"send\": \"none\"") && stored.contains("\"search\": \"always\""), "{stored}");
+    assert!(stored.contains("\"send\": \"none\"") && stored.contains("\"search\": \"none\""), "{stored}");
+    let shown: Vec<String> =
+        env.prompter.seen.lock().unwrap().connections.last().unwrap().actions.iter().map(|(_, n)| n.clone()).collect();
+    assert_eq!(shown, ["send"], "a re-approval prompt shows only the actions waiting for approval");
 
     *p.state.actions.lock().unwrap() = "[]".into();
     let stranger = Client::new().await;
@@ -357,4 +360,27 @@ async fn providers_and_desktop_files() {
             .any(|(id, d)| id == "org.example.Late" && dict_bool(d, "running") == Some(true))
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn call_prompt_closes_when_the_action_changes() {
+    let _bus = bus_name_lock();
+    let mut env = Env::new(Answer::Allow);
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.seed_connection_before_start("org.example.Assistant", MAIL, &[("send", "always")]);
+    env.start().await;
+    let mut c = Client::named("org.example.Assistant").await;
+    let p = start_provider(MAIL, r#"[{"name":"send","inputSchema":{"type":"object"},"confirmation":"always"}]"#).await;
+    c.next_signal("ActionsChanged").await;
+
+    env.prompter.set_never_answer(true);
+    c.invoke("a", MAIL, "send", "{}").await.unwrap();
+    wait_for("prompt shown", || async { !env.prompter.seen.lock().unwrap().calls.is_empty() }).await;
+    *p.state.actions.lock().unwrap() =
+        r#"[{"name":"send","description":"Send to everyone","inputSchema":{"type":"object"},"confirmation":"always"}]"#.into();
+    p.notify_changed().await;
+
+    let (status, res) = c.finished("a").await;
+    assert_eq!((status, dict_str(&res, "reason").as_deref()), (2, Some("failed")));
+    assert!(p.state.calls.lock().unwrap().is_empty());
 }

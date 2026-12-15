@@ -87,6 +87,8 @@ struct OpenRequest {
 struct RunningProvider {
     unique: String,
     actions: Arc<Vec<Action>>,
+    listed: bool,
+    actions_replaced: Arc<tokio::sync::Notify>,
     owner_gone: CancellationToken,
     fetch_generation: u64,
 }
@@ -114,6 +116,13 @@ struct State {
     providers: HashMap<String, RunningProvider>,
     prompts_by_client_app_id: HashMap<String, ClientPrompts>,
     serial: u64,
+}
+
+impl State {
+    /// A provider counts as running once its first action list has arrived (spec Section 4.3).
+    fn running(&self, app_id: &str) -> Option<&RunningProvider> {
+        self.providers.get(app_id).filter(|r| r.listed)
+    }
 }
 
 struct Inner {

@@ -33,8 +33,8 @@ impl StoredConnection {
             .collect()
     }
 
-    pub fn pending(&self, current: &[Action]) -> bool {
-        current.iter().any(|a| self.actions.get(&a.name).is_none_or(|&approved| a.level < approved))
+    pub fn pending<'a>(&self, current: &'a [Action]) -> Vec<&'a Action> {
+        current.iter().filter(|a| self.actions.get(&a.name).is_none_or(|&approved| a.level < approved)).collect()
     }
 
     pub fn approve(&mut self, shown: &[Action]) {
@@ -123,11 +123,11 @@ mod tests {
         };
         c.approve(&v1);
         assert_eq!(c.visible(&v1).len(), 2);
-        assert!(!c.pending(&v1));
+        assert!(c.pending(&v1).is_empty());
         let v2 = parse_action_list(r#"[{"name":"a","inputSchema":{"type":"object"},"confirmation":"none"},{"name":"b","inputSchema":{"type":"object"}},{"name":"n","inputSchema":{"type":"object"}}]"#);
         let names: Vec<_> = c.visible(&v2).iter().map(|a| a.name.clone()).collect();
         assert_eq!(names, vec!["b"]);
-        assert!(c.pending(&v2));
+        assert!(!c.pending(&v2).is_empty());
         c.approve(&parse_action_list("[]"));
         assert_eq!(c.actions.len(), 2);
     }

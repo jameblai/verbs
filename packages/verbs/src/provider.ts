@@ -42,8 +42,11 @@ export interface ProviderOptions extends BusOptions {
    */
   appId: string;
   actions: Actions;
-  /** Called with errors thrown by handlers and with results that could not be sent. */
-  onError?: (error: unknown, action: string) => void;
+  /**
+   * Called with errors thrown by handlers and results that could not be sent,
+   * with the action's name, and with errors on the bus connection, without one.
+   */
+  onError?: (error: unknown, action?: string) => void;
 }
 
 /** A running provider. */
@@ -104,7 +107,7 @@ export async function createProvider(
     lifetime = new AbortController();
   });
 
-  const reportError = (error: unknown, action: string): void => {
+  const reportError = (error: unknown, action?: string): void => {
     try {
       onError?.(error, action);
     } catch {}
@@ -183,7 +186,9 @@ export async function createProvider(
       } else if (member === "ListActions" && signature === "a{sv}") {
         replyReturn(bus, msg, "s", [current.json]);
       } else if (member === "Invoke" && signature === "sssa{sv}") {
-        void invoke(msg);
+        invoke(msg).catch((error: unknown) =>
+          reportError(error, String(msg.body[1])),
+        );
       } else {
         replyError(
           bus,
@@ -241,6 +246,7 @@ export async function createProvider(
     bus.disconnect();
   }
 
+  bus.on("error", (error: unknown) => reportError(error));
   bus.addMethodHandler(handler);
   try {
     await broker.start();

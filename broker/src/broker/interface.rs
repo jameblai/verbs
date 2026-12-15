@@ -119,9 +119,9 @@ impl VerbsInterface {
             let conn = st.store.get(&key, &e.id);
             d.insert("connected".into(), ov(conn.is_some()));
             if !key.sandboxed || conn.is_some() {
-                let running = st.providers.get(&e.id);
+                let running = st.running(&e.id);
                 let pending = match (running, conn) {
-                    (Some(r), Some(c)) => c.pending(&r.actions),
+                    (Some(r), Some(c)) => !c.pending(&r.actions).is_empty(),
                     _ => false,
                 };
                 d.insert("running".into(), ov(running.is_some()));
@@ -180,7 +180,7 @@ impl VerbsInterface {
         let key = self.inner.caller_with_app_id(&sender_of(&hdr)?).await?;
         let st = self.inner.state.lock().unwrap();
         let conn = st.store.get(&key, &app_id).ok_or_else(|| access_denied("not connected"))?;
-        let Some(running) = st.providers.get(&app_id) else { return Ok("[]".into()) };
+        let Some(running) = st.running(&app_id) else { return Ok("[]".into()) };
         let raws: Vec<&str> = conn.visible(&running.actions).iter().map(|a| a.raw.as_str()).collect();
         Ok(format!("[{}]", raws.join(",")))
     }
@@ -204,11 +204,16 @@ impl VerbsInterface {
             let mut st = i.state.lock().unwrap();
             check_request_id_free(&st, &sender, &request_id)?;
             let conn = st.store.get(&key, &app_id).ok_or_else(|| access_denied("not allowed"))?;
-            let target = match st.providers.get(&app_id) {
+            let target = match st.running(&app_id) {
                 Some(r) => {
                     let a = conn.visible(&r.actions).into_iter().find(|a| a.name == action).cloned();
                     let a = a.ok_or_else(|| access_denied("not allowed"))?;
-                    Some(InvokeTarget { unique: r.unique.clone(), owner_gone: r.owner_gone.clone(), action: a })
+                    Some(InvokeTarget {
+                        unique: r.unique.clone(),
+                        owner_gone: r.owner_gone.clone(),
+                        actions_replaced: r.actions_replaced.clone(),
+                        action: a,
+                    })
                 }
                 None if conn.actions.contains_key(&action) => None,
                 None => return Err(access_denied("not allowed")),

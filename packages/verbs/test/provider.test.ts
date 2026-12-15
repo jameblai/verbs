@@ -212,6 +212,41 @@ describeDBus("provider", () => {
     expect(errors).toHaveLength(1);
   });
 
+  test("a reply after close goes to onError instead of crashing the process", async () => {
+    const slowId = `${APP_ID}.Slow`;
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const slowErrors: unknown[] = [];
+    const slowProvider = await createProvider({
+      appId: slowId,
+      actions: {
+        slow: defineAction({
+          input: z.object({}),
+          handler: async () => {
+            started.resolve();
+            await gate.promise;
+            return "late";
+          },
+        }),
+      },
+      onError: (e) => slowErrors.push(e),
+    });
+    const slowOwner = await nameOwner(other, slowId);
+    broker
+      .callProvider(slowOwner, `${PATH}/Slow`, "Invoke", "sssa{sv}", [
+        "c",
+        "slow",
+        "{}",
+        {},
+      ])
+      .catch(() => undefined);
+    await started.promise;
+    await slowProvider.close();
+    gate.resolve();
+    await Bun.sleep(50);
+    expect(slowErrors.length).toBeGreaterThan(0);
+  });
+
   test("results are checked against the output schema", async () => {
     expect((await invokeResult("typed")).structuredContent).toEqual({ n: 1 });
     typedResult = () => ({ n: "one" });

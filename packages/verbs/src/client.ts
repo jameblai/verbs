@@ -152,6 +152,9 @@ class ClientImpl extends EventEmitter implements Client {
     super();
     this.#bus = bus;
     this.#name = name;
+    bus.on("error", (error: unknown) =>
+      this.#failAll(requestFailed("failed", `bus error: ${String(error)}`)),
+    );
     this.#broker = new NameOwnerWatcher(bus, BROKER_BUS_NAME, (owner, old) => {
       // Section 3: a new broker owner fails open requests, but requests sent while none ran are held by the next owner.
       if (old !== "")

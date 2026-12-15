@@ -190,8 +190,9 @@ follow changes with `NameOwnerChanged`.
 The broker fetches a provider's actions with `ListActions` when the provider
 appears, and again whenever the provider calls `NotifyActionsChanged` on the
 broker. The broker MUST accept `NotifyActionsChanged` only from a running
-provider's unique name. If `ListActions` has not replied after 25 seconds, the
-broker MAY treat the provider as having no actions until it calls
+provider's unique name. A provider counts as running only once its first `ListActions` has
+replied. If `ListActions` has not replied after 25 seconds, the broker MAY
+treat the provider as running with no actions until it calls
 `NotifyActionsChanged`. Providers decide at runtime which actions to list, for
 example depending on the user's account or enabled features.
 
@@ -454,7 +455,8 @@ application's desktop file where there is one and the app ID otherwise.
 ### 8.1 Connection prompt
 
 The connection prompt names the client and the provider, lists the actions
-grouped by level, and shows the client's reason. For example:
+grouped by level, and shows the client's reason. When the client is already
+connected, it lists only the actions waiting for approval (Section 6.2). For example:
 
 ```text
 Allow Claude to use Mail?
@@ -497,6 +499,10 @@ If a prompt cannot be shown, or the user denies it, nothing is granted and the
 provider never sees the call. If the provider leaves the bus while a call
 prompt for it is shown or queued, the prompt is closed and the call ends with
 reason `failed`.
+
+The broker MUST forward an approved call only if the action's definition is
+still the one the prompt showed; otherwise the call ends with reason `failed`.
+The broker MAY close the prompt as soon as the definition changes.
 
 ## 9. Calls
 
@@ -578,7 +584,7 @@ display and logging; providers rely on the broker for access control.
 | Call arguments, as sent by the client | 1 MiB of JSON | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`. |
 | `reason` | 256 characters | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`. |
 | Calls waiting for a prompt, per client | 8 | The broker rejects further `always` calls with `org.freedesktop.DBus.Error.LimitsExceeded`. |
-| Open requests, per client | 64 | The broker rejects further `Invoke` calls with `org.freedesktop.DBus.Error.LimitsExceeded`. |
+| Open requests, per client, `Invoke` and `RequestConnection` together | 64 | The broker rejects further requests with `org.freedesktop.DBus.Error.LimitsExceeded`. |
 | Open `RequestConnection` requests, per client | 1 | The broker rejects further ones with `org.freedesktop.DBus.Error.LimitsExceeded`. |
 | Call result | 1 MiB of JSON | The call ends with reason `failed`. |
 | A provider's action list | 4 MiB of JSON | The broker treats the provider as having no actions. |

@@ -88,6 +88,8 @@ impl Inner {
                 RunningProvider {
                     unique,
                     actions: Arc::new(Vec::new()),
+                    listed: false,
+                    actions_replaced: Default::default(),
                     owner_gone: CancellationToken::new(),
                     fetch_generation: 0,
                 },
@@ -123,7 +125,10 @@ impl Inner {
             if r.unique != unique || r.fetch_generation != generation {
                 return;
             }
-            std::mem::replace(&mut r.actions, new.clone())
+            r.listed = true;
+            let old = std::mem::replace(&mut r.actions, new.clone());
+            r.actions_replaced.notify_waiters();
+            old
         };
         self.signal_visible_action_changes(name, &old, &new).await;
     }
