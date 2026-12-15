@@ -1,29 +1,72 @@
-# Glossary
+# Verbs
 
-The words this project uses, in the spec, the code and the docs. The terms
-table in [spec/verbs.md](spec/verbs.md#1-conventions) is normative; this file
-adds the words to avoid. Use one word for one thing.
+Verbs lets Linux desktop applications offer **actions** to programs acting on
+the user's behalf, such as AI assistants, through a **broker** that asks the
+user before anything risky happens. "Verbs" is only the project's name; the
+spec's terms table in [spec/verbs.md](spec/verbs.md#1-conventions) is
+normative.
 
-| Use | Meaning | Don't use |
-| --- | --- | --- |
-| **Verbs** | The project and its D-Bus names (`nz.blair.Verbs`, `Verbs1`). Only a name. | "a verb" for an action |
-| **action** | Something an application can do for a client, such as `send_email`. | verb, tool, intent, command, capability, skill, function |
-| **action definition** | The JSON object describing an action: name, schemas, confirmation level. | tool definition, manifest, spec |
-| **provider** | An application that exposes actions. | server, host, plugin, extension, target |
-| **client** | A program that calls actions, such as an AI assistant or a script. | assistant (except as an example of a client), agent, consumer, caller (except in code that checks the caller of a D-Bus method) |
-| **broker** | The user-session service that implements `nz.blair.Verbs1`. | portal, daemon, server, hub, proxy |
-| **app ID** | An application's identifier, for example `org.example.Mail`. | bundle ID, package name, application name |
-| **connection** | The user's permission for one client to use one provider's actions. | grant, link, pairing, authorization, session |
-| **confirmation level** | `none`, `prompt` or `always`. | permission level, risk level, safety level |
-| **prompt** | The Allow/Deny window the broker shows. | dialog, popup, consent screen, approval |
-| **call** | One invocation of an action. | run, execution, tool call |
-| **request ID** | The ID a client picks for one `RequestConnection` or `Invoke`. | handle, token, job ID |
-| **sandboxed** | Running in a Flatpak sandbox. | confined, verified, trusted |
+## Language
 
-## Exceptions
+### Parties
 
-- **MCP names stay MCP names.** Types and fields copied from MCP keep their
-  names, such as `CallToolResult` and `inputSchema`, so they match MCP.
-- **D-Bus terms stay D-Bus terms.** A D-Bus connection (one client process on
-  the bus) is not a connection in the sense above; say "D-Bus connection" for
-  it.
+**Provider**:
+An application that offers **actions**.
+_Avoid_: Server, host, plugin, extension, target
+
+**Client**:
+A program that calls **actions**, such as an AI assistant or a script.
+_Avoid_: Agent, consumer, assistant (except as an example of a **client**)
+
+**Broker**:
+The user-session service between **clients** and **providers** that implements
+`nz.blair.Verbs1`.
+_Avoid_: Portal, daemon, server, hub, proxy
+
+**App ID**:
+An application's identifier, such as `org.example.Mail`, that names a
+**client** or **provider**.
+_Avoid_: Bundle ID, package name, application name
+
+**Sandboxed**:
+Running in a Flatpak sandbox, which gives an application an **app ID** it
+cannot fake.
+_Avoid_: Confined, verified, trusted
+
+### Actions
+
+**Action**:
+Something a **provider** can do for a **client**, such as `send_email`.
+_Avoid_: Verb, tool, intent, command, capability, skill, function
+
+**Action definition**:
+The JSON object describing an **action**: its name, schemas and
+**confirmation level**. Mirrors MCP's `Tool`, so MCP field names such as
+`inputSchema` stay.
+_Avoid_: Tool definition, manifest
+
+**Confirmation level**:
+How much an **action** needs the user's approval: `none`, `prompt` or
+`always`.
+_Avoid_: Permission level, risk level, safety level
+
+**Call**:
+One invocation of an **action** by a **client**.
+_Avoid_: Run, execution, tool call
+
+**Request ID**:
+The ID a **client** picks for one **call** or one request for a
+**connection**.
+_Avoid_: Handle, token, job ID
+
+### Consent
+
+**Connection**:
+The user's permission for one **client** to use one **provider**'s **actions**.
+Not a D-Bus connection, which is one process attached to the bus.
+_Avoid_: Grant, link, pairing, authorization, session
+
+**Prompt**:
+The Allow/Deny window the **broker** shows the user, for a **connection** or
+for a **call** to an `always` **action**.
+_Avoid_: Dialog, popup, consent screen, approval
