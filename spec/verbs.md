@@ -664,3 +664,6 @@ the interfaces are declared stable, this document becomes 1.0.
 - **Passing files** with file descriptors, so sandboxed clients can receive
   them.
 - **Toolkit integration** in GTK, Qt and Electron.
+- **Other operating systems.** Action definitions carry nothing specific to
+  Linux, so libraries could publish the same definitions to macOS App Intents,
+  Windows App Actions and Android AppFunctions as well as to Verbs.
