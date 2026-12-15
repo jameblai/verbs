@@ -1,0 +1,248 @@
+<?xml version="1.0"?>
+<!--
+  Verbs 0.1 (draft). See spec/verbs.md.
+-->
+<node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
+  <!--
+      nz.blair.Verbs1:
+      @short_description: Verbs broker interface
+
+      Implemented by the Verbs broker on the bus name ``nz.blair.Verbs`` at
+      the object path ``/nz/blair/Verbs``. Clients use it to connect to
+      providers and call their actions. Providers use only
+      ``NotifyActionsChanged``.
+
+      The broker MUST reject every method except ``SetName`` from a caller
+      with an empty app ID with ``org.freedesktop.DBus.Error.AccessDenied``.
+
+      ``RequestConnection`` and ``Invoke`` return a request ID. The broker
+      replies to the method first and later sends exactly one ``Finished``
+      signal for that request ID, to the calling client only.
+
+      This documentation describes version 1 of this interface.
+  -->
+  <interface name="nz.blair.Verbs1">
+
+    <!--
+        SetName:
+        @app_id: The app ID to use for this D-Bus connection.
+
+        Lets an unsandboxed client choose its app ID. It MUST be called
+        before any other method, at most once per D-Bus connection. The
+        app ID is unverified.
+
+        Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the caller
+        is sandboxed or has already called a method, and with
+        ``org.freedesktop.DBus.Error.InvalidArgs`` if no installed desktop
+        file has this app ID.
+    -->
+    <method name="SetName">
+      <arg type="s" name="app_id" direction="in"/>
+    </method>
+
+    <!--
+        ListApps:
+        @options: Vardict with optional further information.
+        @apps: Running providers, as app IDs with details.
+
+        For sandboxed clients, only providers the client is connected to are
+        listed.
+
+        Keys in each details vardict:
+
+        * ``name`` (``s``)
+
+          Display name from the desktop file.
+
+        * ``icon`` (``s``)
+
+          Icon name from the desktop file, if any.
+
+        * ``verified`` (``b``)
+
+          Whether the provider's app ID is verified.
+
+        * ``connected`` (``b``)
+
+          Whether the client is connected to the provider.
+    -->
+    <method name="ListApps">
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="a(sa{sv})" name="apps" direction="out"/>
+    </method>
+
+    <!--
+        RequestConnection:
+        @app_id: App ID of the provider, or the empty string to show a chooser.
+        @options: Vardict with optional further information.
+        @request_id: Identifier of the request.
+
+        Asks the user to connect the client to a provider. On success,
+        ``Finished`` carries the provider's ``app_id`` (``s``).
+
+        Supported keys in the @options vardict include:
+
+        * ``reason`` (``s``)
+
+          Why the client wants to connect, shown in the prompt as the
+          client's claim. At most 256 characters.
+
+        * ``activation_token`` (``s``)
+
+          Activation token for the prompt window.
+
+        Fails with ``org.freedesktop.DBus.Error.LimitsExceeded`` if the
+        client already has a connection request open.
+    -->
+    <method name="RequestConnection">
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="request_id" direction="out"/>
+    </method>
+
+    <!--
+        Disconnect:
+        @app_id: App ID of the provider.
+
+        Removes the client's connection to the provider, if any.
+    -->
+    <method name="Disconnect">
+      <arg type="s" name="app_id" direction="in"/>
+    </method>
+
+    <!--
+        ListActions:
+        @app_id: App ID of the provider.
+        @options: Vardict with optional further information.
+        @actions: JSON array of the action definitions the client has
+          approved.
+
+        Supported keys in the @options vardict include:
+
+        * ``locale`` (``s``)
+
+          BCP 47 language tag for titles and descriptions.
+
+        Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the client
+        is not connected to the provider.
+    -->
+    <method name="ListActions">
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="actions" direction="out"/>
+    </method>
+
+    <!--
+        Invoke:
+        @app_id: App ID of the provider.
+        @action: Name of the action.
+        @arguments: JSON object with the arguments. At most 1 MiB.
+        @options: Vardict with optional further information.
+        @request_id: Identifier of the request.
+
+        Calls an action. On success, ``Finished`` carries ``result``
+        (``s``), the JSON result.
+
+        Supported keys in the @options vardict include:
+
+        * ``reason`` (``s``)
+
+          Why the client calls the action, shown in an ``always`` prompt
+          as the client's claim. At most 256 characters.
+
+        * ``locale`` (``s``)
+
+          BCP 47 language tag, passed to the provider.
+
+        * ``activation_token`` (``s``)
+
+          Activation token, passed to the provider so it can raise a window.
+
+        Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the client
+        is not connected or has not approved the action, including when the
+        action does not exist; with ``org.freedesktop.DBus.Error.InvalidArgs``
+        if @arguments is not a JSON object or exceeds the limit; and with
+        ``org.freedesktop.DBus.Error.LimitsExceeded`` if the action is
+        ``always`` and the client already has 8 calls waiting for a prompt.
+    -->
+    <method name="Invoke">
+      <arg type="s" name="app_id" direction="in"/>
+      <arg type="s" name="action" direction="in"/>
+      <arg type="s" name="arguments" direction="in"/>
+      <arg type="a{sv}" name="options" direction="in"/>
+      <arg type="s" name="request_id" direction="out"/>
+    </method>
+
+    <!--
+        Cancel:
+        @request_id: Identifier of the request.
+
+        Asks the broker to stop a request. A waiting prompt is closed, and a
+        running call is cancelled through the provider, which MAY finish it
+        anyway. ``Finished`` still follows.
+    -->
+    <method name="Cancel">
+      <arg type="s" name="request_id" direction="in"/>
+    </method>
+
+    <!--
+        NotifyActionsChanged:
+
+        Called by a provider when its action list has changed. The broker
+        fetches the list again. The broker MUST ignore the call unless it
+        comes from the current owner of a provider's app ID.
+    -->
+    <method name="NotifyActionsChanged"/>
+
+    <!--
+        Finished:
+        @request_id: Identifier of the request.
+        @status: 0 for success, 1 if the user denied the request, 2 otherwise.
+        @results: Vardict with the results.
+
+        Sent once for each request, to the client that made it.
+
+        Keys in the @results vardict, besides those of the method:
+
+        * ``reason`` (``s``)
+
+          With status 2: ``failed``, ``not_running``,
+          ``prompt_unavailable`` or ``cancelled``.
+
+        * ``error_message`` (``s``)
+
+          Optional human-readable explanation.
+    -->
+    <signal name="Finished">
+      <arg type="s" name="request_id"/>
+      <arg type="u" name="status"/>
+      <arg type="a{sv}" name="results"/>
+    </signal>
+
+    <!--
+        ActionsChanged:
+        @app_id: App ID of the provider.
+
+        Sent to each connected client when the actions it can see from the
+        provider have changed.
+    -->
+    <signal name="ActionsChanged">
+      <arg type="s" name="app_id"/>
+    </signal>
+
+    <!--
+        ConnectionChanged:
+        @app_id: App ID of the provider.
+        @connected: Whether the client is now connected.
+
+        Sent to the client when its connection is created, revoked or no
+        longer applies.
+    -->
+    <signal name="ConnectionChanged">
+      <arg type="s" name="app_id"/>
+      <arg type="b" name="connected"/>
+    </signal>
+
+    <property name="version" type="u" access="read"/>
+  </interface>
+</node>

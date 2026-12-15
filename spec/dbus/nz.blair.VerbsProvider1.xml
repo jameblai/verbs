@@ -1,22 +1,25 @@
 <?xml version="1.0"?>
 <!--
-  AppActions 0.1 (draft). See spec/app-actions.md, section 4.
+  Verbs 0.1 (draft). See spec/verbs.md, section 4.
 -->
 <node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
   <!--
-      org.freedesktop.portal.experimental.AppActionsProvider1:
+      nz.blair.VerbsProvider1:
       @short_description: Implemented by applications that expose actions
 
       Exported on the application's ``org.freedesktop.Application`` object
-      path, for example ``/org/example/Mail`` for ``org.example.Mail``.
+      path, for example ``/org/example/Mail`` for ``org.example.Mail``, while
+      the application owns its app ID as a bus name. The application lists
+      the interface with ``Implements=nz.blair.VerbsProvider1;`` in its
+      desktop file.
 
       Every method call and property read MUST be rejected with
-      ``org.freedesktop.portal.Error.NotAllowed`` unless it comes from the
-      unique bus name that ``RegisterProvider`` returned.
+      ``org.freedesktop.DBus.Error.AccessDenied`` unless it comes from the
+      current owner of ``nz.blair.Verbs``.
 
       This documentation describes version 1 of this interface.
   -->
-  <interface name="org.freedesktop.portal.experimental.AppActionsProvider1">
+  <interface name="nz.blair.VerbsProvider1">
 
     <!--
         ListActions:
@@ -41,9 +44,13 @@
         @arguments: JSON object with the arguments. The provider MUST
           validate it against the action's ``inputSchema``.
         @context: Vardict with information about the call.
+        @result: JSON result, in the shape of an MCP ``CallToolResult``.
+          At most 1 MiB.
 
-        Starts a call and returns once it has started. The provider reports
-        the outcome with ``CompleteCall`` on the portal.
+        Runs an action and replies when it is done. The broker waits
+        without a timeout. An action that ran but failed returns a result
+        with ``isError`` set; a D-Bus error ends the call with reason
+        ``failed``.
 
         Keys in the @context vardict:
 
@@ -65,14 +72,15 @@
       <arg type="s" name="action" direction="in"/>
       <arg type="s" name="arguments" direction="in"/>
       <arg type="a{sv}" name="context" direction="in"/>
+      <arg type="s" name="result" direction="out"/>
     </method>
 
     <!--
         Cancel:
         @call_id: Identifier of the call.
 
-        Asks the provider to stop a call. The provider may finish it anyway,
-        and still calls ``CompleteCall``.
+        Asks the provider to stop a call. The provider MAY finish it anyway,
+        and still replies to ``Invoke``.
     -->
     <method name="Cancel">
       <arg type="s" name="call_id" direction="in"/>

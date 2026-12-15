@@ -2,8 +2,9 @@
 
 Verbs is an experimental specification for Linux desktop applications to expose
 actions, their parameters and descriptions to AI assistants and other
-automation. The specification defines AppActions, an experimental
-xdg-desktop-portal interface.
+automation. Applications expose actions over D-Bus, and a user-session broker
+controls which clients may call them and asks the user before high-risk
+actions.
 
 It explores what an OS-level equivalent of macOS App Intents, Android
 AppFunctions or Windows App Actions could look like on the Linux desktop.
@@ -14,13 +15,13 @@ Status: early exploration, nothing is stable.
 
 | Path | Contents |
 | --- | --- |
-| `spec/` | The AppActions specification, rationale, D-Bus interfaces and action JSON Schema |
+| `spec/` | The Verbs specification, rationale, D-Bus interfaces and action JSON Schema |
 
 Planned:
 
 | Path | Contents |
 | --- | --- |
-| `broker/` | Prototype daemon, in Rust. Stand-in for the AppActions portal on the bus name `nz.blair.Verbs` until it exists in xdg-desktop-portal, plus a simple prompt backend |
+| `broker/` | The Verbs broker, in Rust, on the bus name `nz.blair.Verbs`, with its prompt and settings windows |
 | `packages/verbs/` | TypeScript library for providers |
-| `packages/mcp-bridge/` | MCP server that exposes AppActions to MCP clients such as Claude Desktop. Will hold the MCP mapping |
+| `packages/mcp-bridge/` | MCP server that exposes Verbs actions to MCP clients such as Claude Desktop. Will hold the MCP mapping |
 | `examples/electron-demo/` | Electron demo application that exposes actions |

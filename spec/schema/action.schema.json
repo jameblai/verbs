@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "AppActions action definition",
-  "description": "An AppActions action definition, as returned by ListActions. Derived from the MCP Tool definition in revision 2025-11-25, with an added confirmation field. AppActions 0.1 (draft). See spec/app-actions.md, section 5.",
+  "title": "Verbs action definition",
+  "description": "A Verbs action definition, as returned by ListActions. Derived from the MCP Tool definition in revision 2025-11-25, with an added confirmation field. Verbs 0.1 (draft). See spec/verbs.md, section 5.",
   "type": "object",
   "required": [
     "name",
@@ -76,7 +76,7 @@
         "always"
       ],
       "default": "always",
-      "description": "Who must confirm each call: nobody (none), the client as recommended by the provider (prompt) or the desktop (always). Defaults to always. See spec/app-actions.md, section 7."
+      "description": "Who must confirm each call: nobody (none), the client as recommended by the provider (prompt) or the broker (always). Defaults to always. See spec/verbs.md, section 7."
     },
     "icons": {
       "type": "array",

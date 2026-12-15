@@ -1,7 +1,7 @@
-# AppActions: rationale
+# Verbs: rationale
 
-This document explains why the [AppActions portal](app-actions.md) is designed
-the way it is. It is not normative.
+This document explains why [Verbs](verbs.md) is designed the way it is. It is
+not normative.
 
 ## Why
 
@@ -11,8 +11,8 @@ AppFunctions on Android and App Actions on Windows. The Linux desktop has no
 equivalent.
 
 AI assistants such as Claude or ChatGPT mostly reach applications through MCP
-servers, which are usually cloud services with their own sign-in. AppActions
-is local-first: an application that is installed and signed in exposes its
+servers, which are usually cloud services with their own sign-in. Verbs is
+local-first: an application that is installed and signed in exposes its
 actions directly, and the client acts through the application's existing
 session. The same actions are useful to launchers, voice control and scripts,
 so nothing in the design is specific to AI.
@@ -37,65 +37,85 @@ so nothing in the design is specific to AI.
   application's state, and nothing on the desktop asks the user before a
   high-risk action.
 
-## Why a portal
+## Why not an xdg-desktop-portal
+
+An earlier draft was an experimental xdg-desktop-portal interface. Portal
+maintainers have rejected the closest precedent, a NativeMessaging portal
+that let browsers call other applications, over several years. Their
+reasoning applies to Verbs too: portals mediate system resources, not calls
+between applications; a portal's prompt can only say "application X wants to
+talk to application Y", while only Y knows what is being granted; and the
+called application was not written for hostile callers. Upstream moved
+NativeMessaging into a separate service outside xdg-desktop-portal.
+
+Maintainers prefer interfaces between applications to be specified the way
+recent freedesktop.org intents are: a D-Bus interface that the application
+exports on its `org.freedesktop.Application` path and lists with
+`Implements=`. The application would then check its callers itself, which
+needs the dbus `Containers1` proposal, open since 2017.
+
+Verbs follows that shape for providers, and adds a broker as the stopgap that
+can identify callers today. Because Verbs depends on nobody else's approval,
+it can be built, tried and changed independently, as MPRIS was before it was
+widely adopted.
+
+## Why a broker
 
 - **One place to find applications**, instead of configuring each client for
   each application.
-- **Sandboxed applications can take part.** Flatpak applications can talk to
-  portals by default, but not to arbitrary services.
+- **Sandboxed clients can take part** with a single permission,
+  `--talk-name=nz.blair.Verbs`, instead of one per application they might
+  ever use. Flathub reviewers can see that permission.
 - **Identity, connections and revocation in one place**, instead of every
-  assistant inventing its own.
-- **Prompts drawn by the desktop**, which clients cannot fake and every
-  client gets without writing its own.
-- **Real enforcement for sandboxed clients.** For unsandboxed clients the
-  portal still gives one consistent consent model, but cannot stop a
-  malicious program.
+  client and provider inventing its own.
+- **Prompts every client gets** without writing its own, which the client
+  cannot draw or fake.
+- **Real enforcement for verified clients.** For unverified clients the broker
+  still gives one consistent consent model, but cannot stop a malicious
+  program.
 
-## Why the portal tracks providers itself
-
-An earlier draft moved the provider registry and call forwarding into a
-separate handler service, as the experimental Credential portal does. That
-did not keep JSON out of the portal, which has to read action levels and
-build prompts anyway, and Credential's handler exists because an established
-project maintains it. AppActions has no such project, so the portal does the
-work itself and there is one interface fewer.
+Without a broker, each provider would have to identify callers, store
+permissions and draw prompts itself, and a sandboxed client would need a
+separate permission for every application it calls.
 
 ## Why "verified" means confined
 
 A sandbox proves which application is calling, but some sandboxed
 applications have permissions that let them act outside the sandbox, such as
-access to the whole session bus or to the user's home directory. Prompts and
-connections only protect the user against applications that cannot do that,
-so AppActions uses a single label: an app ID is verified only if it comes
-from a sandbox that actually confines the application. Snaps cannot currently
-show how they are confined, so they are unverified for now. Separating
-identity from confinement is left for later.
+access to the whole session bus, to the user's home directory, or to services
+that inject input or start programs on the host. Prompts and connections only
+protect the user against applications that cannot do that, so Verbs uses a
+single label: an app ID is verified only if it comes from a sandbox that
+actually confines the application.
 
-## Why prompts are refused during remote desktop sessions
+Only Flatpak qualifies today. Its metadata lists every permission and the
+application cannot change it. Snap does not expose how an application is
+confined, and Linyaps metadata lists no permissions while its containers share
+the user's home directory and the unfiltered session bus.
 
-Other portals let a RemoteDesktop session operate their dialogs, because
-remote desktop exists so a person can control the computer from elsewhere.
-AI agents that operate a computer often hold such a session themselves, and
-could then approve their own `always` prompts, which is exactly what those
-prompts exist to prevent. The rule is a SHOULD, so that implementations can
-allow legitimate cases such as remote support. A cleaner solution, where the
-compositor ignores only the requesting client's own emulated input on the
-prompt, needs work in compositors and is left for later.
+## Why remote desktop is out of scope
 
-## Why a dedicated prompt backend
+The user grants remote desktop and input-sharing sessions explicitly, and
+their purpose is to control the computer, including dialogs. The broker cannot
+see which application holds such a session, so it cannot exclude that
+application's input. Protecting prompts against them needs the compositor,
+and is future work.
 
-Prompts need to keep the provider's text, the client's reason and the
-arguments visibly separate, and to show long content. The existing Access
-dialog has a single short text body, which GNOME shows as plain text and KDE
-may render as markup, and GNOME Shell only shows it for the focused
-application. Experimental portals also need their own backend to start. So
-AppActions requires its own backend.
+## Why calls return a request ID
+
+The bus never times out a waiting call, but GDBus, libdbus and many bindings
+give up after 25 seconds by default, and a call waiting for the user easily
+takes longer. Returning a request ID at once and sending the result as a
+signal to that client alone works with every library's defaults, needs no
+subscription, and passes the Flatpak D-Bus proxy without extra permissions.
+Between the broker and a provider, the broker is the caller and waits without
+a timeout, so providers implement `Invoke` as an ordinary method.
 
 ## Why action lists are dynamic
 
 App Intents, AppFunctions and Windows App Actions declare actions in static
-metadata. AppActions lists them at runtime, because the right set often
-depends on state only the application knows:
+metadata. Verbs lists them at runtime, because the right set often depends on
+state only the application knows:
 
 - **Feature flags.** Not every user has every feature.
 - **Account and subscription.** A personal and an enterprise account may offer
@@ -105,20 +125,19 @@ depends on state only the application knows:
 The cost is that only running providers can be listed or called. Starting
 providers on demand is future work.
 
-## Why connections remember the provider's verification
+## Why connections remember verification
 
-Connections are stored by app ID. Without more, an unsandboxed program could
-register under a sandboxed provider's app ID while the real provider is not
-running, and receive calls the user approved for the real one. The portal
-refuses such registrations, and a connection approved for a verified provider
-does not carry over to an unverified one.
+Connections are stored by app ID, and an unsandboxed program can claim any
+app ID. A connection approved while the client and provider were verified
+does not carry over to an unverified program with the same app ID, so an
+unsandboxed program cannot use connections approved for a sandboxed
+application.
 
 ## Why JSON in D-Bus strings
 
 D-Bus types cannot express descriptions, enumerations, optional fields or
 unions, all of which a client needs to call an action correctly. JSON Schema
-can, MCP already uses it, and the Credential portal also carries JSON in
-strings.
+can, and MCP already uses it.
 
 ## Why `always` is the default
 
@@ -127,7 +146,7 @@ behaviour, so a lazily converted MCP server fails safe.
 
 ## Why `prompt` is only a recommendation
 
-The portal cannot see whether a client asks the user, so `prompt` is the
+The broker cannot see whether a client asks the user, so `prompt` is the
 provider's recommendation and the connection prompt presents it that way.
 `always` exists for the actions where a recommendation is not enough.
 
@@ -149,9 +168,9 @@ through a chooser, as the FileChooser portal does for files.
 
 The action format is derived from the MCP tool definition at revision
 2025-11-25 and is defined by the specification itself, so later MCP changes do
-not affect it. An MCP server can act as an AppActions client and expose
-connected providers' actions as MCP tools. If the MCP client was started
-from the desktop, the bridge runs in its sandbox or systemd scope and shares
-its identity and connections. If the MCP client registered its app ID through
-the Registry instead, the bridge does not inherit it and has to register its
-own.
+not affect it. An MCP server can act as a Verbs client and expose connected
+providers' actions as MCP tools. If the MCP client is a Flatpak, or was
+started from the desktop's application launcher, which runs applications in
+their own systemd scope or service, the bridge it starts shares its identity
+and connections. If the MCP client named itself with `SetName`, the bridge
+does not inherit that name and has to call `SetName` itself.
