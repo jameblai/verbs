@@ -1,21 +1,14 @@
-//! Desktop files, XDG directories and Flatpak installations.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-/// Filesystem locations the broker reads. Resolved from the environment in
-/// `main`, and given explicitly in tests.
+const MAX_APPLICATIONS_DIR_DEPTH: usize = 8;
+
 #[derive(Debug, Clone)]
 pub struct Paths {
-    /// `$XDG_DATA_HOME`, searched first.
     pub data_home: PathBuf,
-    /// `$XDG_DATA_DIRS`, in order.
     pub data_dirs: Vec<PathBuf>,
-    /// Flatpak installation directories (system, per-user and those in
-    /// `installations.d`).
     pub flatpak_installations: Vec<PathBuf>,
-    /// Normally `/proc`.
     pub proc_root: PathBuf,
 }
 
@@ -31,7 +24,6 @@ impl Paths {
             .filter(|p| p.starts_with('/'))
             .map(PathBuf::from)
             .collect();
-        // The same variables Flatpak itself honours.
         let system = env_abs("FLATPAK_SYSTEM_DIR").unwrap_or_else(|| "/var/lib/flatpak".into());
         let user = env_abs("FLATPAK_USER_DIR").unwrap_or_else(|| data_home.join("flatpak"));
         let config = env_abs("FLATPAK_CONFIG_DIR").unwrap_or_else(|| "/etc/flatpak".into());
@@ -47,7 +39,6 @@ impl Paths {
             .collect()
     }
 
-    /// True if `app_id` is an installed Flatpak (spec Section 1).
     pub fn is_installed_flatpak(&self, app_id: &str) -> bool {
         if app_id.is_empty() || app_id.contains('/') || app_id.starts_with('.') {
             return false;
@@ -68,27 +59,34 @@ fn extra_installations(dir: &Path) -> Vec<PathBuf> {
         .filter(|p| p.extension().is_some_and(|e| e == "conf"))
         .collect();
     files.sort();
+    let texts = files.iter().filter_map(|f| std::fs::read_to_string(f).ok());
+    texts
+        .flat_map(|text| {
+            keyfile_entries(&text)
+                .into_iter()
+                .filter(|&(group, key, _)| group.starts_with("[Installation ") && key == "Path")
+                .map(|(_, _, path)| PathBuf::from(path))
+                .filter(|p| p.is_absolute())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+pub(crate) fn keyfile_entries(text: &str) -> Vec<(&str, &str, &str)> {
+    let mut group = "";
     let mut out = Vec::new();
-    for f in files {
-        let Ok(text) = std::fs::read_to_string(&f) else { continue };
-        let mut in_installation = false;
-        for line in text.lines() {
-            let line = line.trim();
-            if line.starts_with('[') {
-                in_installation = line.starts_with("[Installation ");
-            } else if in_installation
-                && let Some(p) = line.strip_prefix("Path").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
-                    let p = PathBuf::from(p.trim());
-                    if p.is_absolute() {
-                        out.push(p);
-                    }
-                }
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            group = line;
+        } else if !line.starts_with('#')
+            && let Some((k, v)) = line.split_once('=')
+        {
+            out.push((group, k.trim(), v.trim()));
         }
     }
     out
 }
 
-/// True if `name` is a valid D-Bus well-known bus name.
 pub fn is_valid_bus_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 255 || name.starts_with(':') || name.starts_with('.') {
         return false;
@@ -102,7 +100,6 @@ pub fn is_valid_bus_name(name: &str) -> bool {
         })
 }
 
-/// The object path for an app ID (spec Section 4.1).
 pub fn object_path_for(app_id: &str) -> String {
     format!("/{}", app_id.replace('.', "/").replace('-', "_"))
 }
@@ -121,52 +118,31 @@ impl DesktopEntry {
     }
 }
 
-/// The installed desktop files, by desktop file ID.
 #[derive(Debug, Clone, Default)]
 pub struct DesktopIndex {
-    pub entries: HashMap<String, DesktopEntry>,
+    entries: HashMap<String, DesktopEntry>,
     fingerprint: Vec<(PathBuf, Option<SystemTime>)>,
 }
 
 impl DesktopIndex {
     pub fn scan(paths: &Paths) -> DesktopIndex {
         let mut entries = HashMap::new();
-        let mut fingerprint = Vec::new();
-        let mut shadowed = std::collections::HashSet::new();
-        for dir in paths.application_dirs() {
-            let mut files = Vec::new();
-            collect_desktop_files(&dir, &dir, &mut files, 0);
-            files.sort();
-            for (id, path) in files {
-                let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-                fingerprint.push((path.clone(), mtime));
-                // The first directory that has an ID wins, even if that file
-                // is hidden.
-                if !shadowed.insert(id.clone()) {
-                    continue;
-                }
-                let Ok(text) = std::fs::read_to_string(&path) else { continue };
-                if let Some(entry) = parse_desktop_entry(&id, &text) {
-                    entries.insert(id, entry);
-                }
+        let mut ids_seen_in_earlier_dirs = std::collections::HashSet::new();
+        let files = desktop_files(paths);
+        for (id, path) in &files {
+            if !ids_seen_in_earlier_dirs.insert(id.clone()) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(path) else { continue };
+            if let Some(entry) = parse_desktop_entry(id, &text) {
+                entries.insert(id.clone(), entry);
             }
         }
-        DesktopIndex { entries, fingerprint }
+        DesktopIndex { entries, fingerprint: fingerprint(files) }
     }
 
-    /// True if the files on disk differ from this index.
     pub fn is_stale(&self, paths: &Paths) -> bool {
-        let mut now = Vec::new();
-        for dir in paths.application_dirs() {
-            let mut files = Vec::new();
-            collect_desktop_files(&dir, &dir, &mut files, 0);
-            files.sort();
-            for (_, path) in files {
-                let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-                now.push((path, mtime));
-            }
-        }
-        now != self.fingerprint
+        fingerprint(desktop_files(paths)) != self.fingerprint
     }
 
     pub fn has_desktop_file(&self, app_id: &str) -> bool {
@@ -183,15 +159,34 @@ impl DesktopIndex {
         v
     }
 
-    /// The display name for an app ID: the desktop file's name, or the app
-    /// ID itself (spec Section 8).
     pub fn display_name(&self, app_id: &str) -> String {
         self.entries.get(app_id).and_then(|e| e.name.clone()).unwrap_or_else(|| app_id.to_string())
     }
 }
 
+fn desktop_files(paths: &Paths) -> Vec<(String, PathBuf)> {
+    let mut all = Vec::new();
+    for dir in paths.application_dirs() {
+        let mut files = Vec::new();
+        collect_desktop_files(&dir, &dir, &mut files, 0);
+        files.sort();
+        all.extend(files);
+    }
+    all
+}
+
+fn fingerprint(files: Vec<(String, PathBuf)>) -> Vec<(PathBuf, Option<SystemTime>)> {
+    files
+        .into_iter()
+        .map(|(_, path)| {
+            let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+            (path, mtime)
+        })
+        .collect()
+}
+
 fn collect_desktop_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>, depth: usize) {
-    if depth > 8 {
+    if depth > MAX_APPLICATIONS_DIR_DEPTH {
         return;
     }
     let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -225,24 +220,10 @@ fn locale_keys() -> Vec<String> {
     keys
 }
 
-/// Parses the `[Desktop Entry]` group. Returns `None` for hidden entries,
-/// which the desktop entry specification treats as deleted.
-pub fn parse_desktop_entry(id: &str, text: &str) -> Option<DesktopEntry> {
-    let mut in_group = false;
+fn parse_desktop_entry(id: &str, text: &str) -> Option<DesktopEntry> {
     let mut kv: HashMap<String, String> = HashMap::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with('[') {
-            in_group = line == "[Desktop Entry]";
-            continue;
-        }
-        if in_group
-            && let Some((k, v)) = line.split_once('=') {
-                kv.entry(k.trim().to_string()).or_insert_with(|| unescape_value(v.trim()));
-            }
+    for (_, k, v) in keyfile_entries(text).into_iter().filter(|&(group, _, _)| group == "[Desktop Entry]") {
+        kv.entry(k.to_string()).or_insert_with(|| unescape_value(v));
     }
     if kv.is_empty() || kv.get("Hidden").is_some_and(|v| v == "true") {
         return None;

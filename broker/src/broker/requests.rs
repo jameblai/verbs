@@ -1,0 +1,244 @@
+use super::{Inner, Outcome, PROVIDER_INTERFACE};
+use crate::actions::{Action, Level};
+use crate::desktop::object_path_for;
+use crate::json::{self, Node, Value as JValue};
+use crate::prompt::{Answer, CallPrompt, ChooserPrompt, Choice, ConnectionPrompt, NotRunningPrompt, PromptArgument, ProviderChoice};
+use crate::store::{ClientKey, StoredConnection};
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
+use zbus::zvariant::Value;
+
+pub(super) struct WaitingForPromptSlot {
+    pub(super) inner: Arc<Inner>,
+    pub(super) app_id: String,
+}
+
+impl Drop for WaitingForPromptSlot {
+    fn drop(&mut self) {
+        if let Ok(mut st) = self.inner.state.lock()
+            && let Some(p) = st.prompts_by_client_app_id.get_mut(&self.app_id)
+        {
+            p.calls_waiting_for_prompt = p.calls_waiting_for_prompt.saturating_sub(1);
+        }
+    }
+}
+
+pub(super) struct InvokeTarget {
+    pub(super) unique: String,
+    pub(super) owner_gone: CancellationToken,
+    pub(super) action: Action,
+}
+
+pub(super) struct InvokeCall {
+    pub(super) key: ClientKey,
+    pub(super) app_id: String,
+    pub(super) action: String,
+    pub(super) arguments: String,
+    pub(super) parsed: Node,
+    pub(super) reason: Option<String>,
+    pub(super) token: Option<String>,
+    pub(super) serial: u64,
+}
+
+const APP_QUIT: &str = "the application quit";
+
+impl Inner {
+    async fn is_installed_provider(self: &Arc<Self>, app_id: &str) -> bool {
+        let indexed = |me: &Self| me.state.lock().unwrap().index.provider(app_id).is_some();
+        if indexed(self) {
+            return true;
+        }
+        self.rescan_if_stale().await;
+        indexed(self)
+    }
+
+    pub(super) async fn run_connection(self: &Arc<Self>, key: &ClientKey, app_id: &str, reason: Option<String>) -> Outcome {
+        let client_name = self.display_name(&key.app_id);
+        let mut app_id = app_id.to_string();
+        let chosen = app_id.is_empty();
+        if chosen {
+            let providers: Vec<ProviderChoice> = {
+                let st = self.state.lock().unwrap();
+                let mut v: Vec<ProviderChoice> = st
+                    .providers
+                    .keys()
+                    .map(|id| ProviderChoice { app_id: id.clone(), name: st.index.display_name(id) })
+                    .collect();
+                v.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+                v
+            };
+            self.wait_out_denial_cooldown(&key.app_id).await;
+            let prompt = ChooserPrompt { client_name: client_name.clone(), providers, reason: reason.clone() };
+            match self.cfg.prompter.choose(prompt).await {
+                Choice::Picked(id) => app_id = id,
+                Choice::Cancelled => {
+                    self.start_denial_cooldown(&key.app_id);
+                    return Outcome::denied();
+                }
+                Choice::Unavailable => return Outcome::other("prompt_unavailable"),
+            }
+        }
+
+        if !self.is_installed_provider(&app_id).await {
+            return Outcome::failed("not an installed provider");
+        }
+
+        let (already_connected_nothing_pending, running) = {
+            let st = self.state.lock().unwrap();
+            let running = st.providers.get(&app_id).map(|r| (r.actions.clone(), r.owner_gone.clone()));
+            let conn = st.store.get(key, &app_id);
+            let ok = conn.is_some_and(|c| running.as_ref().is_none_or(|(acts, _)| !c.pending(acts)));
+            (ok, running)
+        };
+        if already_connected_nothing_pending {
+            return Outcome::success("app_id", app_id);
+        }
+        let provider_name = self.display_name(&app_id);
+        let Some((actions, owner_gone)) = running else {
+            if key.sandboxed && !chosen {
+                self.cfg.prompter.not_running(NotRunningPrompt { client_name, provider_name }).await;
+            }
+            return Outcome::other("not_running");
+        };
+
+        self.wait_out_denial_cooldown(&key.app_id).await;
+        let prompt = ConnectionPrompt {
+            client_name,
+            provider_name,
+            actions: actions.iter().map(|a| (a.level, a.display_name.clone())).collect(),
+            reason,
+        };
+        let answer = tokio::select! {
+            _ = owner_gone.cancelled() => return Outcome::failed(APP_QUIT),
+            a = self.cfg.prompter.connect(prompt) => a,
+        };
+        match answer {
+            Answer::Deny => {
+                self.start_denial_cooldown(&key.app_id);
+                Outcome::denied()
+            }
+            Answer::Unavailable => Outcome::other("prompt_unavailable"),
+            Answer::Allow if owner_gone.is_cancelled() => Outcome::failed(APP_QUIT),
+            Answer::Allow => {
+                self.store_approval(key, &app_id, &actions).await;
+                Outcome::success("app_id", app_id)
+            }
+        }
+    }
+
+    async fn store_approval(&self, key: &ClientKey, app_id: &str, shown: &[Action]) {
+        let (created, changed, dests) = {
+            let mut st = self.state.lock().unwrap();
+            let current = st.providers.get(app_id).map(|r| r.actions.clone()).unwrap_or_default();
+            let created = st.store.get(key, app_id).is_none();
+            if created {
+                st.store.connections.push(StoredConnection {
+                    client_app_id: key.app_id.clone(),
+                    client_sandboxed: key.sandboxed,
+                    provider_app_id: app_id.to_string(),
+                    actions: Default::default(),
+                });
+            }
+            let c = st.store.get_mut(key, app_id).unwrap();
+            let before: Vec<Action> = c.visible(&current).into_iter().cloned().collect();
+            c.approve(shown);
+            let changed = c.visible(&current).into_iter().ne(before.iter());
+            st.store.save_or_log();
+            (created, changed, Self::peers_of(&st, key))
+        };
+        if created {
+            self.emit_connection_changed(&dests, app_id, true).await;
+        }
+        if changed {
+            self.emit_actions_changed(&dests, app_id).await;
+        }
+    }
+
+    fn still_connected_to(&self, c: &InvokeCall, unique: &str) -> bool {
+        let st = self.state.lock().unwrap();
+        st.store.get(&c.key, &c.app_id).is_some() && st.providers.get(&c.app_id).is_some_and(|r| r.unique == unique)
+    }
+
+    pub(super) async fn run_invoke(
+        self: &Arc<Self>,
+        c: InvokeCall,
+        target: Option<InvokeTarget>,
+        waiting_slot: Option<WaitingForPromptSlot>,
+    ) -> Outcome {
+        let Some(InvokeTarget { unique, owner_gone, action }) = target else {
+            return Outcome::other("not_running");
+        };
+        if action.level == Level::Always {
+            let turn = {
+                let mut st = self.state.lock().unwrap();
+                st.prompts_by_client_app_id.entry(c.key.app_id.clone()).or_default().call_prompt_turn.clone()
+            };
+            let answer = tokio::select! {
+                _ = owner_gone.cancelled() => return Outcome::failed(APP_QUIT),
+                a = async {
+                    let _permit = turn.acquire_owned().await;
+                    self.wait_out_denial_cooldown(&c.key.app_id).await;
+                    self.cfg.prompter.call(self.call_prompt(&c, &action)).await
+                } => a,
+            };
+            drop(waiting_slot);
+            match answer {
+                Answer::Allow => {}
+                Answer::Deny => {
+                    self.start_denial_cooldown(&c.key.app_id);
+                    return Outcome::denied();
+                }
+                Answer::Unavailable => return Outcome::other("prompt_unavailable"),
+            }
+            if !self.still_connected_to(&c, &unique) || owner_gone.is_cancelled() {
+                return Outcome::failed("the connection or application went away");
+            }
+        }
+
+        let mut context: HashMap<&str, Value<'_>> = HashMap::new();
+        context.insert("caller_app_id", c.key.app_id.as_str().into());
+        if let Some(t) = &c.token {
+            context.insert("activation_token", t.as_str().into());
+        }
+        let call_id = c.serial.to_string();
+        let path = object_path_for(&c.app_id);
+        let body = (call_id.as_str(), c.action.as_str(), c.arguments.as_str(), context);
+        // zbus sets no method timeout by default; spec Section 9.4 wants none.
+        let call = self.conn.call_method(Some(unique.as_str()), path.as_str(), Some(PROVIDER_INTERFACE), "Invoke", &body);
+        let reply = tokio::select! {
+            r = call => r,
+            _ = owner_gone.cancelled() => return Outcome::failed(APP_QUIT),
+        };
+        let Ok(reply) = reply else { return Outcome::failed("the application returned an error") };
+        let Ok(result) = reply.body().deserialize::<String>() else {
+            return Outcome::failed("the application returned an invalid reply");
+        };
+        if json::check_result(&result).is_err() {
+            return Outcome::failed("the application returned an invalid result");
+        }
+        Outcome::success("result", result)
+    }
+
+    fn call_prompt(&self, c: &InvokeCall, action: &Action) -> CallPrompt {
+        let arguments = match &c.parsed.value {
+            JValue::Object(members) => members
+                .iter()
+                .map(|(k, v)| PromptArgument {
+                    name: k.clone(),
+                    value: json::render_for_prompt(v),
+                    declared: action.declared_args.contains(k),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        CallPrompt {
+            client_name: self.display_name(&c.key.app_id),
+            provider_name: self.display_name(&c.app_id),
+            action_name: action.display_name.clone(),
+            description: action.description.clone(),
+            arguments,
+            reason: c.reason.clone(),
+        }
+    }
+}

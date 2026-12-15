@@ -1,32 +1,19 @@
-//! Prompts (spec Sections 7 and 8).
-//!
-//! The broker talks to the user only through the [`Prompter`] trait, chosen
-//! by the broker's own `--prompter` flag, never by clients. Implementations:
-//! [`TtyPrompter`] asks on the broker's controlling terminal and
-//! [`FixedPrompter`] answers every prompt the same way, for automated tests.
-//! A graphical prompter (GTK) is a further implementation of the same trait.
-//!
-//! A prompt is closed by dropping its future, for example when the client
-//! cancels the request or the provider leaves the bus.
-
 use crate::actions::Level;
 use crate::json::visible;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedReceiver;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Input to a prompt within this time after it is shown is ignored
-/// (spec Section 8).
-pub const INPUT_GRACE: Duration = Duration::from_millis(500);
+const IGNORE_INPUT_AFTER_SHOWING_FOR: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
     Allow,
     Deny,
-    /// The prompt could not be shown.
     Unavailable,
 }
 
@@ -43,7 +30,6 @@ pub struct ProviderChoice {
     pub name: String,
 }
 
-/// The chooser of running providers (spec Section 6.1).
 #[derive(Debug, Clone)]
 pub struct ChooserPrompt {
     pub client_name: String,
@@ -51,12 +37,10 @@ pub struct ChooserPrompt {
     pub reason: Option<String>,
 }
 
-/// The connection prompt (spec Section 8.1).
 #[derive(Debug, Clone)]
 pub struct ConnectionPrompt {
     pub client_name: String,
     pub provider_name: String,
-    /// Display names of the actions the client will get, with their levels.
     pub actions: Vec<(Level, String)>,
     pub reason: Option<String>,
 }
@@ -67,11 +51,9 @@ pub struct PromptArgument {
     /// The value, numbers exactly as written, with control and format
     /// characters escaped.
     pub value: String,
-    /// False if the name is not in `inputSchema.properties`.
     pub declared: bool,
 }
 
-/// The call prompt for an `always` action (spec Section 8.2).
 #[derive(Debug, Clone)]
 pub struct CallPrompt {
     pub client_name: String,
@@ -82,14 +64,13 @@ pub struct CallPrompt {
     pub reason: Option<String>,
 }
 
-/// The window shown to a sandboxed client's user when the named provider is
-/// not running (spec Section 6.1).
 #[derive(Debug, Clone)]
 pub struct NotRunningPrompt {
     pub client_name: String,
     pub provider_name: String,
 }
 
+/// A prompt is closed by dropping its future.
 pub trait Prompter: Send + Sync {
     fn choose(&self, p: ChooserPrompt) -> BoxFuture<'_, Choice>;
     fn connect(&self, p: ConnectionPrompt) -> BoxFuture<'_, Answer>;
@@ -99,8 +80,6 @@ pub trait Prompter: Send + Sync {
     fn not_running(&self, p: NotRunningPrompt) -> BoxFuture<'_, ()>;
 }
 
-/// Answers every prompt the same way. The chooser picks the first provider
-/// when allowing and cancels when denying.
 pub struct FixedPrompter {
     pub answer: Answer,
 }
@@ -135,7 +114,6 @@ fn quoted_block(out: &mut String, text: &str) {
     }
 }
 
-/// Text of the chooser.
 pub fn chooser_text(p: &ChooserPrompt) -> String {
     let mut s = format!("=== Verbs: choose an application ===\n{} wants to use an application.\n", visible(&p.client_name, false));
     if p.providers.is_empty() {
@@ -151,7 +129,6 @@ pub fn chooser_text(p: &ChooserPrompt) -> String {
     s
 }
 
-/// Text of the connection prompt, as in spec Section 8.1.
 pub fn connection_text(p: &ConnectionPrompt) -> String {
     let client = visible(&p.client_name, false);
     let provider = visible(&p.provider_name, false);
@@ -184,7 +161,6 @@ pub fn connection_text(p: &ConnectionPrompt) -> String {
     s
 }
 
-/// Text of the call prompt, in the four parts of spec Section 8.2.
 pub fn call_text(p: &CallPrompt) -> String {
     let client = visible(&p.client_name, false);
     let provider = visible(&p.provider_name, false);
@@ -223,93 +199,67 @@ pub fn not_running_text(p: &NotRunningPrompt) -> String {
     )
 }
 
-/// Asks on the broker's controlling terminal, `/dev/tty`. Prompts are shown
-/// one at a time. Allow is never the default: the user must type the whole
-/// word `allow`. Lines entered less than 500 ms after a prompt appears are
-/// discarded. If `/dev/tty` cannot be opened, prompts are unavailable.
-/// Lines read from the terminal, with the time each arrived.
-type LineSource = Arc<tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<(Instant, String)>>>;
-
-pub struct TtyPrompter {
-    /// Held while a prompt is on the terminal.
-    turn: tokio::sync::Mutex<()>,
-    lines: StdMutex<Option<LineSource>>,
+struct TtyPrompter {
+    one_prompt_at_a_time: tokio::sync::Mutex<Option<UnboundedReceiver<(Instant, String)>>>,
 }
 
-impl Default for TtyPrompter {
-    fn default() -> Self {
-        Self::new()
+fn spawn_terminal_reader() -> Option<UnboundedReceiver<(Instant, String)>> {
+    let tty = std::fs::File::open("/dev/tty").ok()?;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(tty).lines() {
+            let Ok(line) = line else { break };
+            if tx.send((Instant::now(), line)).is_err() {
+                break;
+            }
+        }
+    });
+    Some(rx)
+}
+
+fn write_to_terminal(text: &str) -> bool {
+    use std::io::Write;
+    match std::fs::OpenOptions::new().write(true).open("/dev/tty") {
+        Ok(mut f) => f.write_all(text.as_bytes()).and_then(|_| f.flush()).is_ok(),
+        Err(_) => false,
+    }
+}
+
+struct PrintWithdrawnOnDrop {
+    answered: bool,
+}
+
+impl Drop for PrintWithdrawnOnDrop {
+    fn drop(&mut self) {
+        if !self.answered {
+            write_to_terminal("\n[This request was withdrawn; the prompt is closed.]\n");
+        }
     }
 }
 
 impl TtyPrompter {
-    pub fn new() -> TtyPrompter {
-        TtyPrompter { turn: tokio::sync::Mutex::new(()), lines: StdMutex::new(None) }
-    }
-
-    /// Starts the thread that reads lines from the terminal, once.
-    fn line_source(&self) -> Option<LineSource> {
-        let mut guard = self.lines.lock().unwrap();
-        if guard.is_none() {
-            let tty = std::fs::File::open("/dev/tty").ok()?;
-            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-            std::thread::spawn(move || {
-                use std::io::BufRead;
-                let mut reader = std::io::BufReader::new(tty);
-                loop {
-                    let mut line = String::new();
-                    match reader.read_line(&mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            if tx.send((Instant::now(), line)).is_err() {
-                                break;
-                            }
-                        }
-                    }
-                }
-            });
-            *guard = Some(Arc::new(tokio::sync::Mutex::new(rx)));
-        }
-        guard.clone()
-    }
-
-    fn write(text: &str) -> bool {
-        use std::io::Write;
-        match std::fs::OpenOptions::new().write(true).open("/dev/tty") {
-            Ok(mut f) => f.write_all(text.as_bytes()).and_then(|_| f.flush()).is_ok(),
-            Err(_) => false,
-        }
-    }
-
-    /// Shows `text` and reads answers until `accept` returns a value.
     async fn ask<T>(&self, text: String, question: &str, accept: impl Fn(&str) -> Option<T>) -> Option<T> {
-        let _turn = self.turn.lock().await;
-        let source = self.line_source()?;
-        let mut rx = source.lock().await;
-        if !Self::write(&format!("\n{text}\n{question} ")) {
+        let mut lines = self.one_prompt_at_a_time.lock().await;
+        if lines.is_none() {
+            *lines = spawn_terminal_reader();
+        }
+        let rx = lines.as_mut()?;
+        if !write_to_terminal(&format!("\n{text}\n{question} ")) {
             return None;
         }
-        // Closes the prompt visibly if the future is dropped.
-        struct Closed(bool);
-        impl Drop for Closed {
-            fn drop(&mut self) {
-                if !self.0 {
-                    TtyPrompter::write("\n[This request was withdrawn; the prompt is closed.]\n");
-                }
-            }
-        }
-        let mut closed = Closed(false);
+        let mut withdrawn_notice = PrintWithdrawnOnDrop { answered: false };
         let shown = Instant::now();
         loop {
             let (at, line) = rx.recv().await?;
-            if at < shown + INPUT_GRACE {
+            if at < shown + IGNORE_INPUT_AFTER_SHOWING_FOR {
                 continue;
             }
             if let Some(v) = accept(line.trim()) {
-                closed.0 = true;
+                withdrawn_notice.answered = true;
                 return Some(v);
             }
-            Self::write(&format!("{question} "));
+            write_to_terminal(&format!("{question} "));
         }
     }
 }
@@ -359,10 +309,9 @@ impl Prompter for TtyPrompter {
     }
 }
 
-/// Builds the prompter named by `--prompter`.
 pub fn prompter_from_flag(name: &str) -> Option<Arc<dyn Prompter>> {
     match name {
-        "tty" => Some(Arc::new(TtyPrompter::new())),
+        "tty" => Some(Arc::new(TtyPrompter { one_prompt_at_a_time: Default::default() })),
         "fixed:allow" => Some(Arc::new(FixedPrompter { answer: Answer::Allow })),
         "fixed:deny" => Some(Arc::new(FixedPrompter { answer: Answer::Deny })),
         _ => None,
@@ -417,9 +366,9 @@ mod tests {
     #[tokio::test]
     async fn tty_without_terminal_is_unavailable() {
         if std::fs::File::open("/dev/tty").is_ok() {
-            return; // Would wait for a person.
+            return;
         }
-        let p = TtyPrompter::new();
+        let p = TtyPrompter { one_prompt_at_a_time: Default::default() };
         let r = p
             .connect(ConnectionPrompt { client_name: "c".into(), provider_name: "p".into(), actions: vec![], reason: None })
             .await;

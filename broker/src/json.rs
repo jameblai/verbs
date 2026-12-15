@@ -3,17 +3,15 @@
 //! every value, and the checks of spec Section 9.3 (duplicate keys after
 //! unescaping, unpaired surrogate escapes, nesting depth).
 
-/// Maximum nesting depth for call arguments (spec Section 9.3).
+// Spec §9.3 and §10.
 pub const MAX_ARGUMENT_DEPTH: usize = 64;
-/// Maximum size of call arguments, as sent by the client (spec Section 10).
 pub const MAX_ARGUMENTS_BYTES: usize = 1024 * 1024;
-/// Maximum size of a call result (spec Section 10).
 pub const MAX_RESULT_BYTES: usize = 1024 * 1024;
-/// Maximum size of a provider's action list (spec Section 10).
 pub const MAX_ACTION_LIST_BYTES: usize = 4 * 1024 * 1024;
 
-/// Depth guard for lenient parsing of provider data, to bound recursion.
-pub const LENIENT_MAX_DEPTH: usize = 512;
+const STACK_GUARD_DEPTH: usize = 512;
+const HIGH_SURROGATES: std::ops::Range<u32> = 0xD800..0xDC00;
+const LOW_SURROGATES: std::ops::Range<u32> = 0xDC00..0xE000;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
@@ -83,7 +81,6 @@ pub fn parse(text: &str, mode: Mode) -> Result<Node, ParseError> {
     Ok(v)
 }
 
-/// Checks client arguments for `Invoke` (spec Sections 9.3 and 10).
 pub fn check_arguments(text: &str) -> Result<Node, ParseError> {
     if text.len() > MAX_ARGUMENTS_BYTES {
         return Err(ParseError("arguments are larger than 1 MiB".into()));
@@ -95,8 +92,6 @@ pub fn check_arguments(text: &str) -> Result<Node, ParseError> {
     Ok(node)
 }
 
-/// Checks a provider's call result: a JSON object within 1 MiB (spec
-/// Section 9.4).
 pub fn check_result(text: &str) -> Result<(), ParseError> {
     if text.len() > MAX_RESULT_BYTES {
         return Err(ParseError("result is larger than 1 MiB".into()));
@@ -133,14 +128,10 @@ impl<'a> Parser<'a> {
     fn max_depth(&self) -> usize {
         match self.mode {
             Mode::Strict { max_depth } => max_depth,
-            Mode::Lenient => LENIENT_MAX_DEPTH,
+            Mode::Lenient => STACK_GUARD_DEPTH,
         }
     }
 
-    /// `depth` is the level of the value being parsed: the top-level value
-    /// is at level 1, and every value inside a container is one level deeper
-    /// than the container. Only objects and arrays are limited, so scalars add
-    /// no level: `{"a":1}` is 1 level deep (spec/conformance/arguments.json).
     fn value(&mut self, depth: usize) -> Result<Node, ParseError> {
         if depth > self.max_depth() && matches!(self.peek(), Some(b'{' | b'[')) {
             return Err(self.err("nesting too deep"));
@@ -205,17 +196,14 @@ impl<'a> Parser<'a> {
     }
 
     fn hex4(&mut self) -> Result<u32, ParseError> {
-        let h = self.s.get(self.i..self.i + 4).ok_or_else(|| self.err("short \\u escape"))?;
-        let h = std::str::from_utf8(h).map_err(|_| self.err("invalid \\u escape"))?;
-        if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(self.err("invalid \\u escape"));
-        }
+        let h = self.text.get(self.i..self.i + 4).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+        let h = h.ok_or_else(|| self.err("invalid \\u escape"))?;
         self.i += 4;
         Ok(u32::from_str_radix(h, 16).unwrap())
     }
 
     fn string(&mut self) -> Result<String, ParseError> {
-        self.i += 1; // opening quote
+        self.i += 1;
         let mut out = String::new();
         loop {
             let run_start = self.i;
@@ -247,14 +235,13 @@ impl<'a> Parser<'a> {
                         b't' => out.push('\t'),
                         b'u' => {
                             let cu = self.hex4()?;
-                            if (0xD800..0xDC00).contains(&cu) {
-                                // High surrogate: must be followed by a low one.
+                            if HIGH_SURROGATES.contains(&cu) {
                                 let save = self.i;
                                 let mut paired = None;
                                 if self.s[self.i..].starts_with(b"\\u") {
                                     self.i += 2;
                                     let lo = self.hex4()?;
-                                    if (0xDC00..0xE000).contains(&lo) {
+                                    if LOW_SURROGATES.contains(&lo) {
                                         paired = Some(0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00));
                                     } else {
                                         self.i = save;
@@ -264,7 +251,7 @@ impl<'a> Parser<'a> {
                                     Some(c) => out.push(char::from_u32(c).unwrap()),
                                     None => self.unpaired(&mut out)?,
                                 }
-                            } else if (0xDC00..0xE000).contains(&cu) {
+                            } else if LOW_SURROGATES.contains(&cu) {
                                 self.unpaired(&mut out)?;
                             } else {
                                 out.push(char::from_u32(cu).unwrap());
@@ -350,9 +337,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// True for characters in Unicode general categories Cc and Cf, which
-/// prompts show as visible escapes (spec Section 8.2).
-pub fn is_control_or_format(c: char) -> bool {
+fn is_control_or_format(c: char) -> bool {
     if c.is_control() {
         return true;
     }
@@ -383,73 +368,51 @@ pub fn is_control_or_format(c: char) -> bool {
     CF.iter().any(|&(lo, hi)| (lo..=hi).contains(&u))
 }
 
-/// Text from a client or provider, made safe to show as plain text: Cc and
-/// Cf characters become visible escapes such as `\u{1b}`. Newlines are kept
-/// when `keep_newlines` is set.
+fn push_visible(out: &mut String, c: char) {
+    if is_control_or_format(c) {
+        out.push_str(&format!("\\u{{{:x}}}", c as u32));
+    } else {
+        out.push(c);
+    }
+}
+
 pub fn visible(text: &str, keep_newlines: bool) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if keep_newlines && c == '\n' {
-            out.push('\n');
-        } else if is_control_or_format(c) {
-            out.push_str(&format!("\\u{{{:x}}}", c as u32));
-        } else {
             out.push(c);
+        } else {
+            push_visible(&mut out, c);
         }
     }
     out
 }
 
-/// Renders a value for a prompt: numbers exactly as written, strings quoted
-/// with control and format characters escaped visibly.
-pub fn render(node: &Node) -> String {
-    let mut out = String::new();
-    render_into(node, &mut out);
-    out
-}
-
-fn render_into(node: &Node, out: &mut String) {
-    match &node.value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => out.push_str(n),
-        Value::String(s) => render_string(s, out),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                render_into(item, out);
-            }
-            out.push(']');
-        }
-        Value::Object(members) => {
-            out.push('{');
-            for (i, (k, v)) in members.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                render_string(k, out);
-                out.push_str(": ");
-                render_into(v, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
-fn render_string(s: &str, out: &mut String) {
-    out.push('"');
+fn render_string(s: &str) -> String {
+    let mut out = String::from('"');
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            c if is_control_or_format(c) => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
-            c => out.push(c),
+            c => push_visible(&mut out, c),
         }
     }
     out.push('"');
+    out
+}
+
+pub fn render_for_prompt(node: &Node) -> String {
+    match &node.value {
+        Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.clone(),
+        Value::String(s) => render_string(s),
+        Value::Array(items) => format!("[{}]", items.iter().map(render_for_prompt).collect::<Vec<_>>().join(", ")),
+        Value::Object(members) => {
+            let members: Vec<String> = members.iter().map(|(k, v)| format!("{}: {}", render_string(k), render_for_prompt(v))).collect();
+            format!("{{{}}}", members.join(", "))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -472,7 +435,7 @@ mod tests {
     #[test]
     fn visible_escapes() {
         assert_eq!(visible("a\u{1b}[31m\u{202e}b", false), "a\\u{1b}[31m\\u{202e}b");
-        assert_eq!(render(&parse("{\"k\":\"x\\n\"}", Mode::Lenient).unwrap()), "{\"k\": \"x\\u{a}\"}");
+        assert_eq!(render_for_prompt(&parse("{\"k\":\"x\\n\"}", Mode::Lenient).unwrap()), "{\"k\": \"x\\u{a}\"}");
     }
 
     #[test]

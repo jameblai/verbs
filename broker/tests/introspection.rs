@@ -1,6 +1,4 @@
-//! Checks that the exported interface matches spec/dbus/nz.blair.Verbs1.xml.
-//! Run under `dbus-run-session -- cargo test`.
-#![allow(clippy::await_holding_lock)] // serial() is held for the whole test.
+#![allow(clippy::await_holding_lock)]
 
 mod common;
 
@@ -9,13 +7,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use verbs_broker::prompt::Answer;
 
-/// Everything about an interface that clients depend on.
 #[derive(Debug, PartialEq, Default)]
 struct Shape {
-    /// name -> [(arg name, type, direction)]
     methods: BTreeMap<String, Vec<(String, String, String)>>,
     signals: BTreeMap<String, Vec<(String, String)>>,
-    /// name -> (type, access)
     properties: BTreeMap<String, (String, String)>,
 }
 
@@ -58,7 +53,7 @@ fn shape(xml: &str, iface: &str) -> Shape {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn exported_interface_matches_spec() {
-    let _g = serial();
+    let _bus = bus_name_lock();
     let mut env = Env::new(Answer::Deny);
     env.start().await;
 
@@ -69,7 +64,6 @@ async fn exported_interface_matches_spec() {
     assert_eq!(want.signals.len(), 3);
     assert_eq!(want.properties.len(), 1);
 
-    // Introspection is exempt from the app ID rule: no SetName needed.
     let c = Client::new().await;
     let reply = c
         .conn
@@ -80,9 +74,7 @@ async fn exported_interface_matches_spec() {
     let got = shape(&got_xml, IFACE);
     assert_eq!(got, want);
 
-    // The standard interfaces are there too.
     for std_iface in ["org.freedesktop.DBus.Properties", "org.freedesktop.DBus.Introspectable", "org.freedesktop.DBus.Peer"] {
         assert!(got_xml.contains(std_iface), "{std_iface} missing");
     }
-    env.stop().await;
 }

@@ -1,5 +1,3 @@
-//! Reference broker for Verbs (spec/verbs.md).
-
 pub mod actions;
 pub mod broker;
 pub mod desktop;

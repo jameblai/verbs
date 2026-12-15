@@ -50,12 +50,9 @@ async fn main() {
         state_dir: state_dir.unwrap_or_else(default_state_dir),
         prompter,
         deny_cooldown: Duration::from_secs(5),
-        rescan_interval: Duration::from_secs(2),
+        desktop_rescan_interval: Duration::from_secs(2),
     };
-    // zbus sets no method timeout by default, so calls to providers wait
-    // without one (spec Section 9.4).
-    let conn = zbus::Connection::session().await;
-    let conn = conn.unwrap_or_else(|e| fail(&format!("cannot connect to the session bus: {e}")));
+    let conn = zbus::Connection::session().await.unwrap_or_else(|e| fail(&format!("cannot connect to the session bus: {e}")));
     let broker = Broker::start(conn, cfg)
         .await
         .unwrap_or_else(|e| fail(&format!("cannot start: {e}")));

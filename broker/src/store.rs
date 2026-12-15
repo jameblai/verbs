@@ -1,14 +1,9 @@
-//! Stored connections (spec Section 6.2): a JSON file in the broker's state
-//! directory, `$XDG_STATE_HOME/verbs/connections.json` by default.
-
 use crate::actions::{Action, Level};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// Identifies a client for connections: its app ID and whether it was
-/// sandboxed (spec Section 6.2).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ClientKey {
     pub app_id: String,
     pub sandboxed: bool,
@@ -19,7 +14,6 @@ pub struct StoredConnection {
     pub client_app_id: String,
     pub client_sandboxed: bool,
     pub provider_app_id: String,
-    /// Approved actions and their levels. Kept while an action is absent.
     pub actions: BTreeMap<String, Level>,
 }
 
@@ -28,8 +22,10 @@ impl StoredConnection {
         ClientKey { app_id: self.client_app_id.clone(), sandboxed: self.client_sandboxed }
     }
 
-    /// Current actions the client may see and call: approved, at the
-    /// approved level or a stricter one (spec Section 6.2).
+    fn is(&self, client: &ClientKey, provider: &str) -> bool {
+        self.client_app_id == client.app_id && self.client_sandboxed == client.sandboxed && self.provider_app_id == provider
+    }
+
     pub fn visible<'a>(&self, current: &'a [Action]) -> Vec<&'a Action> {
         current
             .iter()
@@ -37,12 +33,10 @@ impl StoredConnection {
             .collect()
     }
 
-    /// True if any current action is new or less strict than approved.
     pub fn pending(&self, current: &[Action]) -> bool {
         current.iter().any(|a| self.actions.get(&a.name).is_none_or(|&approved| a.level < approved))
     }
 
-    /// Records approval of `shown` at their levels. Other approvals stay.
     pub fn approve(&mut self, shown: &[Action]) {
         for a in shown {
             self.actions.insert(a.name.clone(), a.level);
@@ -92,24 +86,23 @@ impl Store {
         std::fs::rename(&tmp, &self.path)
     }
 
+    pub fn save_or_log(&self) {
+        if let Err(e) = self.save() {
+            eprintln!("verbs-broker: cannot save connections: {e}");
+        }
+    }
+
     pub fn get(&self, client: &ClientKey, provider: &str) -> Option<&StoredConnection> {
-        self.connections
-            .iter()
-            .find(|c| c.client_app_id == client.app_id && c.client_sandboxed == client.sandboxed && c.provider_app_id == provider)
+        self.connections.iter().find(|c| c.is(client, provider))
     }
 
     pub fn get_mut(&mut self, client: &ClientKey, provider: &str) -> Option<&mut StoredConnection> {
-        self.connections
-            .iter_mut()
-            .find(|c| c.client_app_id == client.app_id && c.client_sandboxed == client.sandboxed && c.provider_app_id == provider)
+        self.connections.iter_mut().find(|c| c.is(client, provider))
     }
 
-    /// Removes a connection. Returns true if there was one.
     pub fn remove(&mut self, client: &ClientKey, provider: &str) -> bool {
         let before = self.connections.len();
-        self.connections.retain(|c| {
-            !(c.client_app_id == client.app_id && c.client_sandboxed == client.sandboxed && c.provider_app_id == provider)
-        });
+        self.connections.retain(|c| !c.is(client, provider));
         before != self.connections.len()
     }
 }
@@ -131,12 +124,10 @@ mod tests {
         c.approve(&v1);
         assert_eq!(c.visible(&v1).len(), 2);
         assert!(!c.pending(&v1));
-        // a becomes less strict: hidden and pending. b becomes stricter: visible.
         let v2 = parse_action_list(r#"[{"name":"a","inputSchema":{"type":"object"},"confirmation":"none"},{"name":"b","inputSchema":{"type":"object"}},{"name":"n","inputSchema":{"type":"object"}}]"#);
         let names: Vec<_> = c.visible(&v2).iter().map(|a| a.name.clone()).collect();
         assert_eq!(names, vec!["b"]);
         assert!(c.pending(&v2));
-        // Absent actions keep their approval.
         c.approve(&parse_action_list("[]"));
         assert_eq!(c.actions.len(), 2);
     }

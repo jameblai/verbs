@@ -1,5 +1,3 @@
-//! Runs the shared conformance cases in spec/conformance.
-
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -7,49 +5,34 @@ use verbs_broker::actions::parse_action_list;
 use verbs_broker::desktop::{DesktopIndex, Paths};
 use verbs_broker::{identity, json, unit};
 
-fn load(name: &str) -> Value {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance").join(name);
-    serde_json::from_slice(&std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap()
+fn check_cases(file: &str, failure: impl Fn(&Value) -> Option<String>) {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance").join(file);
+    let doc: Value = serde_json::from_slice(&std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap();
+    let cases = doc["cases"].as_array().unwrap();
+    assert!(!cases.is_empty());
+    let failures: Vec<String> = cases.iter().filter_map(failure).collect();
+    assert!(failures.is_empty(), "{failures:#?}");
 }
 
 #[test]
 fn arguments_json() {
-    let cases = load("arguments.json");
-    let cases = cases["cases"].as_array().unwrap();
-    assert!(!cases.is_empty());
-    let mut failures = Vec::new();
-    for c in cases {
-        let args = c["arguments"].as_str().unwrap();
+    check_cases("arguments.json", |c| {
         let ok = c["ok"].as_bool().unwrap();
-        let got = json::check_arguments(args);
-        if got.is_ok() != ok {
-            failures.push(format!("{}: expected ok={ok}, got {got:?}", c["name"]));
-        }
-    }
-    assert!(failures.is_empty(), "{failures:#?}");
+        let got = json::check_arguments(c["arguments"].as_str().unwrap());
+        (got.is_ok() != ok).then(|| format!("{}: expected ok={ok}, got {got:?}", c["name"]))
+    });
 }
 
 #[test]
 fn actions_json() {
-    let cases = load("actions.json");
-    let cases = cases["cases"].as_array().unwrap();
-    assert!(!cases.is_empty());
-    let mut failures = Vec::new();
-    for c in cases {
+    check_cases("actions.json", |c| {
         let text = serde_json::to_string(&c["actions"]).unwrap();
         let got: BTreeMap<String, String> =
             parse_action_list(&text).into_iter().map(|a| (a.name, a.level.as_str().to_string())).collect();
-        let want: BTreeMap<String, String> = c["kept"]
-            .as_object()
-            .unwrap()
-            .iter()
-            .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
-            .collect();
-        if got != want {
-            failures.push(format!("{}: expected {want:?}, got {got:?}", c["name"]));
-        }
-    }
-    assert!(failures.is_empty(), "{failures:#?}");
+        let want: BTreeMap<String, String> =
+            c["kept"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
+        (got != want).then(|| format!("{}: expected {want:?}, got {got:?}", c["name"]))
+    });
 }
 
 #[test]
@@ -61,24 +44,13 @@ fn actions_are_passed_on_unchanged() {
 
 #[test]
 fn unit_names_json() {
-    let cases = load("unit-names.json");
-    let cases = cases["cases"].as_array().unwrap();
-    assert!(!cases.is_empty());
-    let mut failures = Vec::new();
-    for c in cases {
-        let u = c["unit"].as_str().unwrap();
-        let want = c["app_id"].as_str().unwrap();
+    check_cases("unit-names.json", |c| {
+        let (u, want) = (c["unit"].as_str().unwrap(), c["app_id"].as_str().unwrap());
         let got = unit::app_id_from_unit(u);
-        if got != want {
-            failures.push(format!("{u}: expected {want:?}, got {got:?}"));
-        }
-    }
-    assert!(failures.is_empty(), "{failures:#?}");
+        (got != want).then(|| format!("{u}: expected {want:?}, got {got:?}"))
+    });
 }
 
-/// The rules applied after the raw unit-name result: a desktop file must
-/// exist, and an installed Flatpak's app ID is never given to an
-/// unsandboxed caller.
 #[test]
 fn unit_app_id_needs_desktop_file_and_not_flatpak() {
     let d = tempfile::tempdir().unwrap();
@@ -99,7 +71,6 @@ fn unit_app_id_needs_desktop_file_and_not_flatpak() {
     assert_eq!(identity::host_app_id(&paths, &index, &cg("app-gnome-org.example.Other-1.scope")), "");
     assert_eq!(identity::host_app_id(&paths, &index, &cg("app-flatpak-org.example.Flat-42.scope")), "");
 
-    // A fake /proc: Flatpak, Snap and host processes.
     let proc_ = d.path().join("proc");
     std::fs::create_dir_all(proc_.join("10/root")).unwrap();
     std::fs::write(proc_.join("10/root/.flatpak-info"), "[Application]\nname=org.example.Flat\n").unwrap();

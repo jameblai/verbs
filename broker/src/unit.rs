@@ -5,7 +5,6 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
-// The two regexes from xdp-app-info-host.c, unchanged.
 static SCOPE_OR_SLICE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^app-(?:[[:alnum:]]+\-)?(.+?)(?:\-[[:alnum:]]*)(?:\.scope|\.slice)$").unwrap()
 });
@@ -13,17 +12,9 @@ static SERVICE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^app-(?:[[:alnum:]]+\-)?(.+?)(?:@[[:alnum:]]*|\-autostart)?\.service$").unwrap()
 });
 
-/// The app ID in a unit name, or the empty string. Does not check for a
-/// desktop file or for installed Flatpaks.
 pub fn app_id_from_unit(unit: &str) -> String {
-    if !unit.starts_with("app-") {
-        return String::new();
-    }
     let caps = SCOPE_OR_SLICE.captures(unit).or_else(|| SERVICE.captures(unit));
-    match caps {
-        Some(c) => cunescape_relax(&c[1]).unwrap_or_default(),
-        None => String::new(),
-    }
+    caps.and_then(|c| cunescape_relax(&c[1])).unwrap_or_default()
 }
 
 /// systemd's `cunescape(..., UNESCAPE_RELAX, ...)`: C escapes are decoded,
@@ -33,7 +24,6 @@ fn cunescape_relax(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(b.len());
     let mut i = 0;
-    let hex = |c: u8| (c as char).to_digit(16);
     while i < b.len() {
         if b[i] != b'\\' || i + 1 >= b.len() {
             out.push(b[i]);
@@ -60,29 +50,22 @@ fn cunescape_relax(s: &str) -> Option<String> {
             i += 2;
             continue;
         }
-        if e == b'x' && i + 3 < b.len()
-            && let (Some(h), Some(l)) = (hex(b[i + 2]), hex(b[i + 3])) {
-                let v = (h * 16 + l) as u8;
-                if v == 0 {
-                    return None;
-                }
-                out.push(v);
-                i += 4;
-                continue;
+        let digit = |c: u8, radix: u32| (c as char).to_digit(radix);
+        let numeric = match (e, b.get(i + 2), b.get(i + 3)) {
+            (b'x', Some(&h), Some(&l)) => digit(h, 16).zip(digit(l, 16)).map(|(h, l)| h * 16 + l),
+            (b'0'..=b'3', Some(&m), Some(&l)) => {
+                digit(m, 8).zip(digit(l, 8)).map(|(m, l)| u32::from(e - b'0') * 64 + m * 8 + l)
             }
-        if (b'0'..=b'3').contains(&e) && i + 3 < b.len() {
-            let o = |c: u8| if (b'0'..=b'7').contains(&c) { Some(c - b'0') } else { None };
-            if let (Some(a), Some(m), Some(l)) = (o(e), o(b[i + 2]), o(b[i + 3])) {
-                let v = a * 64 + m * 8 + l;
-                if v == 0 {
-                    return None;
-                }
-                out.push(v);
-                i += 4;
-                continue;
+            _ => None,
+        };
+        if let Some(v) = numeric {
+            if v == 0 {
+                return None;
             }
+            out.push(v as u8);
+            i += 4;
+            continue;
         }
-        // Relaxed: keep an unknown escape as written.
         out.push(b'\\');
         i += 1;
     }
@@ -93,13 +76,11 @@ fn cunescape_relax(s: &str) -> Option<String> {
 /// `sd_pid_get_user_unit` finds it: the first unit below the user manager
 /// (`user@<uid>.service`) that is not a slice.
 pub fn user_unit_from_cgroup(cgroup_file: &str) -> Option<String> {
-    // Prefer the unified hierarchy, then the named systemd hierarchy.
     let path = cgroup_file
         .lines()
         .find_map(|l| l.strip_prefix("0::"))
         .or_else(|| cgroup_file.lines().find_map(|l| l.split_once(":name=systemd:").map(|(_, p)| p)))?;
     let mut parts = path.split('/').filter(|p| !p.is_empty());
-    // Skip the system slices down to the user manager.
     parts.by_ref().find(|p| p.starts_with("user@") && p.ends_with(".service"))?;
     let unit = parts.find(|p| !p.ends_with(".slice"))?;
     let valid = [".service", ".scope", ".socket", ".target", ".timer", ".path", ".mount", ".swap", ".device", ".automount"]
