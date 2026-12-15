@@ -18,8 +18,3 @@ Planned:
 
 - A demo application that exposes its actions through Verbs.
 - A client that discovers and calls Verbs actions, possibly as an MCP server.
-
-## License
-
-The specification is licensed under CC-BY-4.0. Code is licensed under MIT or
-Apache-2.0, at your option. See [LICENSE.md](LICENSE.md).
