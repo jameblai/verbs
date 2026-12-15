@@ -97,6 +97,9 @@ One rule remains: an unsandboxed program cannot use the app ID of an installed
 Flatpak, however that ID was derived, so that a script cannot appear as a
 sandboxed client or provider in a prompt. Any program can create a systemd
 scope named like the ones Flatpak uses, so the rule applies to every route.
+Connections also record whether the client was sandboxed, so a connection
+approved for a command-line program does not pass to a Flatpak that is later
+installed with the same app ID.
 
 Verbs departs from the portal in one place: `SetName` needs no desktop file.
 The portal's Registry requires one, but unsandboxed callers are trusted
@@ -132,8 +135,8 @@ to, and do not promise to hand over a method reply before a signal that
 followed it. If the broker chose the ID, a fast result could arrive before the
 client knew what to look for. With an ID the client chose and a subscription
 made in advance, as xdg-desktop-portal does with its `handle_token`, there is
-no race. Because IDs are scoped to the client, a client can only cancel its
-own requests.
+no race. Because IDs are scoped to the D-Bus connection, a client can only
+cancel its own requests.
 
 Between the broker and a provider, the broker is the caller and waits without
 a timeout, so providers implement `Invoke` as an ordinary method.

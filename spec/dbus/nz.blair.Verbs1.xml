@@ -15,13 +15,15 @@
       Clients MUST ignore signals that do not come from the current unique
       owner of ``nz.blair.Verbs``.
 
-      The broker MUST reject every method except ``SetName`` from a caller
-      with an empty app ID with ``org.freedesktop.DBus.Error.AccessDenied``.
+      The broker MUST reject every method except ``SetName`` and
+      ``NotifyActionsChanged`` from a caller with an empty app ID with
+      ``org.freedesktop.DBus.Error.AccessDenied``.
       Property reads and the standard ``org.freedesktop.DBus.Properties``,
       ``Introspectable`` and ``Peer`` interfaces are exempt.
 
       ``RequestConnection`` and ``Invoke`` take a request ID chosen by the
-      client, unique among its open requests, and reply at once. The broker
+      calling D-Bus connection, unique among its open requests, and reply at
+      once. The broker
       later sends exactly one ``Finished`` signal for that request ID, to the
       calling client only. Clients MUST subscribe to ``Finished`` before
       their first request.
@@ -43,7 +45,9 @@
         there is one, and the app ID otherwise.
 
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the caller
-        is sandboxed or has already called a method, and with
+        is sandboxed or has already called a method other than property
+        reads and the standard ``Properties``, ``Introspectable`` and
+        ``Peer`` interfaces, and with
         ``org.freedesktop.DBus.Error.InvalidArgs`` if @app_id is not a valid
         D-Bus well-known name or is the app ID of an installed Flatpak.
     -->
@@ -70,16 +74,14 @@
 
           Whether the client is connected to the provider.
 
+        * ``running`` (``b``)
         * ``pending`` (``b``)
 
-          Whether new actions, or actions whose level became less strict,
-          are waiting for the user's approval.
-
-        * ``running`` (``b``)
-
-          Whether the provider is running. Present for every provider when
-          the client is unsandboxed, and only for providers the client is
-          connected to when the client is sandboxed.
+          Whether the provider is running, and whether new actions, or
+          actions whose level became less strict, are waiting for the user's
+          approval. False while the provider is not running. Both are present
+          for every provider when the client is unsandboxed, and only for
+          providers the client is connected to when the client is sandboxed.
     -->
     <method name="ListApps">
       <arg type="a{sv}" name="options" direction="in"/>
@@ -96,7 +98,11 @@
         empty, the broker first shows a chooser of running providers. When a
         sandboxed client names a provider that is not running, the broker
         shows a window asking the user to open it and ends the request with
-        ``not_running`` only once the user closes it. On success,
+        ``not_running`` only once the user closes it, or MAY continue to the
+        connection prompt if the user opens it meanwhile. An @app_id that is
+        not an installed provider ends the request at once with ``failed``.
+        If the client is already connected and nothing is waiting for
+        approval, the request succeeds without a prompt. On success,
         ``Finished`` carries the provider's ``app_id`` (``s``).
 
         Supported keys in the @options vardict include:
@@ -136,7 +142,7 @@
         @app_id: App ID of the provider.
         @options: Vardict with optional further information.
         @actions: JSON array of the action definitions the client has
-          approved.
+          approved. Empty while the provider is not running.
 
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the client
         is not connected to the provider.
@@ -154,8 +160,7 @@
         @action: Name of the action.
         @arguments: JSON object with the arguments. At most 1 MiB, with no
           duplicate keys, no unpaired surrogate escapes and no nesting deeper
-          than 64 levels. The broker forwards its own serialization of it,
-          keeping every number exactly as written.
+          than 64 levels. The broker forwards this string unchanged.
         @options: Vardict with optional further information.
 
         Calls an action. On success, ``Finished`` carries ``result``
@@ -178,8 +183,9 @@
         action does not exist; with ``org.freedesktop.DBus.Error.InvalidArgs``
         if @request_id is already in use or @arguments is not a valid JSON
         object within the limits; and with
-        ``org.freedesktop.DBus.Error.LimitsExceeded`` if the action is
-        ``always`` and the client already has 8 calls waiting for a prompt.
+        ``org.freedesktop.DBus.Error.LimitsExceeded`` if the client already
+        has 64 open requests, or if the action is ``always`` and the client
+        already has 8 calls waiting for a prompt.
     -->
     <method name="Invoke">
       <arg type="s" name="request_id" direction="in"/>
@@ -193,8 +199,8 @@
         Cancel:
         @request_id: Identifier of the request.
 
-        Ends one of the client's own open requests at once, and does nothing
-        if the client has no open request with this ID. ``Finished`` follows
+        Ends one of the calling connection's own open requests at once, and does nothing
+        if the connection has no open request with this ID. ``Finished`` follows
         with reason
         ``cancelled``. A waiting or queued prompt is closed; a call already
         forwarded to the provider keeps running and its result is
@@ -209,7 +215,8 @@
 
         Called by a provider when its action list has changed. The broker
         fetches the list again. The broker MUST ignore the call unless it
-        comes from a running provider's unique bus name.
+        comes from a running provider's unique bus name. Callers with an
+        empty app ID may call it.
     -->
     <method name="NotifyActionsChanged"/>
 
@@ -244,7 +251,8 @@
         ActionsChanged:
         @app_id: App ID of the provider.
 
-        Sent to each connected client, never as a broadcast, when the
+        Sent to every connection of each connected client, never as a
+        broadcast, when the
         actions it can see from the provider have changed.
     -->
     <signal name="ActionsChanged">
@@ -256,7 +264,8 @@
         @app_id: App ID of the provider.
         @connected: Whether the client is now connected.
 
-        Sent to the client, never as a broadcast, when its connection is
+        Sent to every connection of the client, never as a broadcast, when
+        its connection is
         created or revoked.
     -->
     <signal name="ConnectionChanged">

@@ -13,9 +13,10 @@
       the interface with ``Implements=nz.blair.VerbsProvider1;`` in its
       desktop file.
 
-      Every method call and property read MUST be rejected with
+      Every method call MUST be rejected with
       ``org.freedesktop.DBus.Error.AccessDenied`` unless it comes from the
-      current owner of ``nz.blair.Verbs``. Calls arrive at the provider's
+      current owner of ``nz.blair.Verbs``. Anyone may read the ``version``
+      property. Calls arrive at the provider's
       unique bus name.
 
       This documentation describes version 1 of this interface.
@@ -41,8 +42,9 @@
         @arguments: JSON object with the arguments. The provider MUST
           validate it against the action's ``inputSchema``.
         @context: Vardict with information about the call.
-        @result: JSON object in the shape of an MCP ``CallToolResult``.
-          Anything else ends the call with reason ``failed``.
+        @result: JSON object in the shape of an MCP ``CallToolResult``,
+          passed to the client unchanged. Anything else ends the call with
+          reason ``failed``.
           A result larger than 1 MiB ends the call with reason ``failed``.
 
         Runs an action and replies when it is done. The broker waits
