@@ -2,9 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://specifications.freedesktop.org/verbs/0.1/verb.schema.json",
   "title": "Verbs verb definition",
-  "description": "A verb definition, as returned by ListVerbs. Compatible with the MCP Tool object, with a required description and an added confirmation field. Verbs 0.1 (draft). See spec/verbs.md, section 5.",
+  "description": "A verb definition, as returned by ListVerbs. Compatible with the MCP Tool object, with an added confirmation field. Verbs 0.1 (draft). See spec/verbs.md, section 5.",
   "type": "object",
-  "required": ["name", "description", "inputSchema"],
+  "required": [
+    "name",
+    "inputSchema"
+  ],
   "properties": {
     "name": {
       "type": "string",
@@ -17,22 +20,29 @@
     },
     "description": {
       "type": "string",
-      "minLength": 1,
       "description": "What the verb does, written for an AI model to read."
     },
     "inputSchema": {
       "type": "object",
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "properties": {
-        "type": { "const": "object" }
+        "type": {
+          "const": "object"
+        }
       },
       "description": "JSON Schema for the call arguments."
     },
     "outputSchema": {
       "type": "object",
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "properties": {
-        "type": { "const": "object" }
+        "type": {
+          "const": "object"
+        }
       },
       "description": "JSON Schema for structuredContent in the result."
     },
@@ -40,15 +50,29 @@
       "type": "object",
       "description": "MCP tool annotations. Hints only: they do not change the confirmation level.",
       "properties": {
-        "title": { "type": "string" },
-        "readOnlyHint": { "type": "boolean" },
-        "destructiveHint": { "type": "boolean" },
-        "idempotentHint": { "type": "boolean" },
-        "openWorldHint": { "type": "boolean" }
+        "title": {
+          "type": "string"
+        },
+        "readOnlyHint": {
+          "type": "boolean"
+        },
+        "destructiveHint": {
+          "type": "boolean"
+        },
+        "idempotentHint": {
+          "type": "boolean"
+        },
+        "openWorldHint": {
+          "type": "boolean"
+        }
       }
     },
     "confirmation": {
-      "enum": ["none", "prompt", "always"],
+      "enum": [
+        "none",
+        "prompt",
+        "always"
+      ],
       "default": "prompt",
       "description": "Who must confirm each call: nobody, the assistant, or the system. See spec/verbs.md, section 7."
     },

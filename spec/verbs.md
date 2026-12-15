@@ -208,13 +208,15 @@ the additions and stricter rules listed in Section 5.3. The normative schema is
 | --- | --- | --- | --- |
 | `name` | string | Yes | Identifier, unique within the provider. See Section 5.2. |
 | `title` | string | No | Human-readable name for user interfaces, such as "Send email". |
-| `description` | string | Yes | What the verb does, written for an AI model to read. |
+| `description` | string | No | What the verb does, written for an AI model to read. |
 | `inputSchema` | object | Yes | JSON Schema for the arguments. Its `type` MUST be `"object"`. |
 | `outputSchema` | object | No | JSON Schema for `structuredContent` in the result. |
 | `annotations` | object | No | MCP tool annotations: `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. |
 | `confirmation` | string | No | `"none"`, `"prompt"` or `"always"`. Defaults to `"prompt"`. See Section 7. |
 
-Providers SHOULD give every property in `inputSchema` a `description`.
+Providers SHOULD give every verb a `description`, and every property in
+`inputSchema` a `description` too. Assistants rely on descriptions to decide
+when and how to call a verb, so a verb without one is much harder to use.
 
 Example:
 
@@ -252,7 +254,6 @@ together with its app ID.
 
 Verbs follows MCP's `Tool` format, with these differences:
 
-- `description` is REQUIRED. MCP makes it optional.
 - `confirmation` is added (Section 7). MCP has no equivalent field.
 - `name` uniqueness is scoped to a provider rather than to a server connection.
 - MCP's `icons` and `_meta` fields MAY appear and are passed through unchanged.
