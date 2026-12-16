@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "sync-assets": "rm -rf public/dbus public/schema && mkdir -p public && cp -R ../spec/dbus ../spec/schema public/",
+    "sync-assets": "rm -rf public/dbus public/schema && mkdir -p public && cp -R ../interfaces/dbus ../interfaces/schema public/",
     "dev": "bun run sync-assets && vitepress dev",
     "build": "bun run sync-assets && vitepress build"
   },

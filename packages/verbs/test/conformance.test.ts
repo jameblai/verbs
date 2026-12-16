@@ -13,7 +13,7 @@ import { describeDBus, nameOwner } from "./bus.ts";
 import { FakeBroker } from "./fake-broker.ts";
 import { stringAt, unwrap } from "./result-assertions.ts";
 
-const dir = join(import.meta.dir, "../../../spec/conformance");
+const dir = join(import.meta.dir, "../../../interfaces/conformance");
 const load = (file: string): unknown[] => {
   const parsed: unknown = JSON.parse(readFileSync(join(dir, file), "utf8"));
   if (

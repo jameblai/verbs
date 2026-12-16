@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  Verbs 0.1 draft. See spec/verbs.md, section 4.
+  Verbs provider D-Bus interface (version 1).
 -->
 <node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
   <!--

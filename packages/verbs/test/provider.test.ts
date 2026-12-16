@@ -432,9 +432,12 @@ describeDBus("provider", () => {
     await cutOff.close();
   });
 
-  test("introspection matches spec/dbus/nz.blair.VerbsProvider1.xml", async () => {
+  test("introspection matches interfaces/dbus/nz.blair.VerbsProvider1.xml", async () => {
     const specXml = readFileSync(
-      join(import.meta.dir, "../../../spec/dbus/nz.blair.VerbsProvider1.xml"),
+      join(
+        import.meta.dir,
+        "../../../interfaces/dbus/nz.blair.VerbsProvider1.xml",
+      ),
       "utf8",
     );
     const expected = defined(

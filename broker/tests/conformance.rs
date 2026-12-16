@@ -8,7 +8,7 @@ use verbs_broker::{json, unit};
 
 fn check_cases(file: &str, failure: impl Fn(&Value) -> Option<String>) {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../spec/conformance")
+        .join("../interfaces/conformance")
         .join(file);
     let doc: Value = serde_json::from_slice(
         &std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())),
