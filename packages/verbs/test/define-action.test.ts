@@ -1,0 +1,259 @@
+import { toStandardJsonSchema } from "@valibot/to-json-schema";
+import { type } from "arktype";
+import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
+import { z } from "zod";
+import { parseActionList } from "../src/actions.ts";
+import {
+  defineAction,
+  fail,
+  fromJsonSchema,
+  ok,
+  type ActionContext,
+  type ObjectSchema,
+} from "../src/index.ts";
+import { defined } from "./result-assertions.ts";
+
+const DIALECT = "https://json-schema.org/draft/2020-12/schema";
+const context: ActionContext = {
+  callerAppId: "org.example.Client",
+  activationToken: undefined,
+  rawArguments: "{}",
+  signal: new AbortController().signal,
+};
+
+describe("defineAction", () => {
+  const sum = defineAction({
+    title: "Sum",
+    input: z.object({ a: z.number(), b: z.number() }),
+    output: z.object({ sum: z.number() }),
+    confirmation: "none",
+    handler: ({ a, b }) => {
+      if (a < 0) return fail("negative numbers are not supported");
+      if (a > 100) throw new Error("secret detail");
+      return { sum: a + b };
+    },
+  });
+
+  test("builds the definition with 2020-12 object schemas", () => {
+    expect(sum.definition).toMatchObject({
+      title: "Sum",
+      confirmation: "none",
+      inputSchema: { $schema: DIALECT, type: "object", required: ["a", "b"] },
+      outputSchema: { $schema: DIALECT, type: "object", required: ["sum"] },
+    });
+  });
+
+  test("leaves out unset fields, so confirmation defaults to always", () => {
+    const bare = defineAction({ input: z.object({}), handler: () => "" });
+    expect(Object.keys(bare.definition)).toEqual(["inputSchema"]);
+    expect(
+      parseActionList(JSON.stringify([{ name: "bare", ...bare.definition }])),
+    ).toEqual(ok([{ name: "bare", ...bare.definition }]));
+  });
+
+  test("structured results carry a JSON text copy", async () => {
+    expect(await sum.run({ a: 1, b: 2 }, context)).toEqual({
+      content: [{ type: "text", text: '{"sum":3}' }],
+      structuredContent: { sum: 3 },
+    });
+  });
+
+  test("strings become text results, also from async handlers", async () => {
+    const hi = defineAction({
+      input: z.object({}),
+      handler: async () => "hi",
+    });
+    expect(await hi.run({}, context)).toEqual({
+      content: [{ type: "text", text: "hi" }],
+    });
+  });
+
+  test("the handler gets the parsed arguments and structuredContent is the parsed result", async () => {
+    const action = defineAction({
+      input: z.object({ n: z.string().transform(Number) }),
+      output: z.object({ n: z.number(), unit: z.string().default("m") }),
+      handler: ({ n }) => ({ n: n * 2 }),
+    });
+    expect(action.definition.inputSchema.properties).toEqual({
+      n: { type: "string" },
+    });
+    expect((await action.run({ n: "21" }, context)).structuredContent).toEqual({
+      n: 42,
+      unit: "m",
+    });
+  });
+
+  test("invalid arguments and fail give isError results", async () => {
+    const invalid = await sum.run({ a: "1", b: 2 }, context);
+    expect(invalid.isError).toBe(true);
+    expect(defined(invalid.content[0], "a content block")["text"]).toStartWith(
+      "Invalid arguments: a: ",
+    );
+    expect(await sum.run({ a: -1, b: 2 }, context)).toEqual({
+      content: [{ type: "text", text: "negative numbers are not supported" }],
+      isError: true,
+    });
+  });
+
+  test("thrown errors and results the output schema refuses reject", async () => {
+    await expect(sum.run({ a: 101, b: 0 }, context)).rejects.toThrow(
+      "secret detail",
+    );
+    const bad = defineAction({
+      input: z.object({}),
+      output: z.object({ n: z.number().int() }),
+      handler: () => ({ n: 1.5 }),
+    });
+    await expect(bad.run({}, context)).rejects.toThrow(/output schema/);
+  });
+
+  test("rejects schemas without an object root", () => {
+    expect(() =>
+      defineAction({ input: z.string(), handler: () => "" }),
+    ).toThrow(/type "object"/);
+    expect(() =>
+      defineAction({
+        input: z.object({}),
+        output: z.array(z.number()),
+        handler: () => "",
+      }),
+    ).toThrow(/output schema/);
+  });
+
+  test("rejects other dialects and $ref outside the schema", () => {
+    const action = (json: Record<string, unknown>) => () =>
+      defineAction({
+        input: {
+          "~standard": {
+            version: 1,
+            vendor: "test",
+            validate: (value) => ({ value }),
+            jsonSchema: { input: () => json, output: () => json },
+          },
+        },
+        handler: () => "",
+      });
+    expect(
+      action({
+        type: "object",
+        $schema: "http://json-schema.org/draft-07/schema#",
+      }),
+    ).toThrow(/must use/);
+    for (const keyword of ["$ref", "$dynamicRef"])
+      expect(
+        action({
+          type: "object",
+          properties: { x: { [keyword]: "https://example.org/s.json" } },
+        }),
+      ).toThrow(/outside/);
+    expect(
+      action({
+        type: "object",
+        $defs: { s: { type: "string" } },
+        properties: { y: { $ref: "#/$defs/s" } },
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe("other Standard Schema libraries", () => {
+  test("ArkType", async () => {
+    const action = defineAction({
+      input: type({ name: "string", "count?": "string.numeric.parse" }),
+      output: type({ greeting: "string" }),
+      handler: ({ name, count }) => ({
+        greeting: `Hello, ${name}${"!".repeat(count ?? 1)}`,
+      }),
+    });
+    expect(action.definition.inputSchema).toMatchObject({
+      $schema: DIALECT,
+      type: "object",
+      required: ["name"],
+    });
+    expect(action.definition.outputSchema).toMatchObject({ type: "object" });
+    expect(
+      (await action.run({ name: "Ada", count: "2" }, context))
+        .structuredContent,
+    ).toEqual({ greeting: "Hello, Ada!!" });
+    const invalid = await action.run({ name: 1 }, context);
+    expect(invalid.isError).toBe(true);
+    expect(defined(invalid.content[0], "a content block")["text"]).toStartWith(
+      "Invalid arguments: name: ",
+    );
+  });
+
+  test("Valibot through toStandardJsonSchema", async () => {
+    const action = defineAction({
+      input: toStandardJsonSchema(
+        v.object({ items: v.array(v.object({ id: v.string() })) }),
+      ),
+      handler: ({ items }) => items.map((item) => item.id).join(","),
+    });
+    expect(action.definition.inputSchema).toMatchObject({
+      $schema: DIALECT,
+      type: "object",
+      required: ["items"],
+    });
+    expect(
+      await action.run({ items: [{ id: "a" }, { id: "b" }] }, context),
+    ).toEqual({ content: [{ type: "text", text: "a,b" }] });
+    const invalid = await action.run({ items: [{ id: 1 }] }, context);
+    expect(defined(invalid.content[0], "a content block")["text"]).toStartWith(
+      "Invalid arguments: items.0.id: ",
+    );
+  });
+});
+
+describe("fromJsonSchema", () => {
+  const point: ObjectSchema = {
+    type: "object",
+    properties: { "x/y~": { type: "number" } },
+    required: ["x/y~"],
+  };
+
+  test("validates with JSON Schema and reports unescaped paths", async () => {
+    const s = fromJsonSchema(point);
+    expect(await s["~standard"].validate({ "x/y~": 1 })).toEqual({
+      value: { "x/y~": 1 },
+    });
+    const result = await s["~standard"].validate({ "x/y~": "1" });
+    expect(result.issues?.[0]?.path).toEqual(["x/y~"]);
+  });
+
+  test("gives the schema back for 2020-12 only", () => {
+    const s = fromJsonSchema(point);
+    expect(s["~standard"].jsonSchema.input({ target: "draft-2020-12" })).toBe(
+      point,
+    );
+    expect(s["~standard"].jsonSchema.output({ target: "draft-2020-12" })).toBe(
+      point,
+    );
+    expect(() =>
+      s["~standard"].jsonSchema.output({ target: "draft-07" }),
+    ).toThrow();
+  });
+
+  test("throws for schemas Ajv cannot compile", () => {
+    const schemas: ObjectSchema[] = [
+      { type: "object", properties: { x: { $ref: "https://example.org/s" } } },
+      { type: "object", properties: 5 },
+      { type: "object", $schema: "http://json-schema.org/draft-07/schema#" },
+    ];
+    for (const json of schemas) expect(() => fromJsonSchema(json)).toThrow();
+  });
+
+  test("schemas with the same $id can be wrapped more than once", async () => {
+    const make = () =>
+      fromJsonSchema({
+        $id: "https://example.org/point.json",
+        type: "object",
+        $defs: { n: { type: "number" } },
+        properties: { x: { $ref: "#/$defs/n" } },
+      });
+    for (const wrapped of [make(), make()])
+      expect(
+        (await wrapped["~standard"].validate({ x: "1" })).issues,
+      ).toHaveLength(1);
+  });
+});

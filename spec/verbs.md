@@ -45,16 +45,16 @@ recommendation.
 
 Lengths are counted in Unicode code points unless given in bytes.
 
-| Term | Meaning |
-| --- | --- |
-| Action | Something an application can do for a client, described by an action definition. |
-| Provider | An application that exposes actions. |
-| Client | A program that calls actions, such as an AI assistant, identified by its app ID (Section 9.1). |
-| Broker | The user-session service that implements `nz.blair.Verbs1`. |
-| App ID | An application's identifier, for example `org.example.Mail` (Section 3). |
-| Sandboxed | Running in a Flatpak sandbox (Section 3). |
+| Term              | Meaning                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Action            | Something an application can do for a client, described by an action definition.                                                         |
+| Provider          | An application that exposes actions.                                                                                                     |
+| Client            | A program that calls actions, such as an AI assistant, identified by its app ID (Section 9.1).                                           |
+| Broker            | The user-session service that implements `nz.blair.Verbs1`.                                                                              |
+| App ID            | An application's identifier, for example `org.example.Mail` (Section 3).                                                                 |
+| Sandboxed         | Running in a Flatpak sandbox (Section 3).                                                                                                |
 | Installed Flatpak | An application installed in the system or per-user Flatpak installation, or in an installation listed in `/etc/flatpak/installations.d`. |
-| Connection | The user's permission for one client to use one provider's actions. |
+| Connection        | The user's permission for one client to use one provider's actions.                                                                      |
 
 [RFC 2119]: https://www.rfc-editor.org/rfc/rfc2119
 [RFC 8174]: https://www.rfc-editor.org/rfc/rfc8174
@@ -120,14 +120,17 @@ can create a systemd unit with any name, including the names Flatpak uses for
 its own applications.
 
 An unsandboxed caller can call `SetName` once per D-Bus connection, before any
-other method, to choose its app ID. The broker MUST reject `SetName` from
+other method, to choose its app ID. A rejected `SetName` does not count, so the
+caller can try again. The broker MUST reject `SetName` from
 sandboxed callers, for names that are not valid D-Bus well-known names, and
-for the app ID of an installed Flatpak. No desktop file is needed.
+for the app ID of an installed Flatpak. No desktop file is needed. A second
+`SetName`, or one after any other method call except `OpenSettings`, fails with
+`org.freedesktop.DBus.Error.AccessDenied`.
 
 The broker MUST reject every method from a caller with an empty app ID with
-`org.freedesktop.DBus.Error.AccessDenied`, except `SetName` and
-`NotifyActionsChanged`, which is authorised by bus-name ownership
-(Section 4.3). Property reads
+`org.freedesktop.DBus.Error.AccessDenied`, except `SetName`,
+`OpenSettings`, and `NotifyActionsChanged`, which is authorised by bus-name
+ownership (Section 4.3). Property reads
 and the standard `org.freedesktop.DBus.Properties`, `Introspectable` and
 `Peer` interfaces are exempt from this rule and from the rule that `SetName`
 comes first.
@@ -140,7 +143,7 @@ run in it. Command-line clients SHOULD therefore call `SetName`.
 
 The broker MAY be restarted. Clients SHOULD watch the owner of
 `nz.blair.Verbs`, treat their open requests as ended with reason `failed`
-when it changes, and call `SetName` again if they used it.
+when the previous broker leaves the bus, and call `SetName` again if they used it.
 
 ## 4. Providers
 
@@ -189,10 +192,15 @@ follow changes with `NameOwnerChanged`.
 
 The broker fetches a provider's actions with `ListActions` when the provider
 appears, and again whenever the provider calls `NotifyActionsChanged` on the
-broker. The broker MUST accept `NotifyActionsChanged` only from a running
-provider's unique name. If `ListActions` has not replied after 25 seconds, the
-broker MAY treat the provider as having no actions until it calls
-`NotifyActionsChanged`. Providers decide at runtime which actions to list, for
+broker. The broker MUST accept `NotifyActionsChanged` only from the unique name
+that owns a provider's app ID, whether or not the provider counts as running
+yet. A provider counts as running only once its first `ListActions` has
+replied. If `ListActions` has not replied after 25 seconds, the broker MAY
+treat the provider as running with no actions until it calls
+`NotifyActionsChanged`. The broker SHOULD have at most one `ListActions` call
+to a provider outstanding at a time, and fetch once more when it replies if
+`NotifyActionsChanged` arrived meanwhile, so that a provider cannot exhaust
+the broker's pending calls. Providers decide at runtime which actions to list, for
 example depending on the user's account or enabled features.
 
 The broker only knows the actions of providers that are running. For a
@@ -209,15 +217,15 @@ in [MCP revision 2025-11-25][mcp-tools]. This document defines the format, so
 later MCP revisions do not change it. The schema is
 [`schema/action.schema.json`](schema/action.schema.json).
 
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `name` | string | Yes | Identifier, unique within the provider. |
-| `title` | string | No | Human-readable name, such as "Send email". |
-| `description` | string | No | What the action does and when to use it. |
-| `inputSchema` | object | Yes | JSON Schema for the arguments. Its `type` MUST be `"object"`. |
-| `outputSchema` | object | No | JSON Schema for `structuredContent`. Its `type` MUST be `"object"`. |
-| `annotations` | object | No | Hints: `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. Not guarantees. |
-| `confirmation` | string | No | `"none"`, `"prompt"` or `"always"`. Defaults to `"always"` (Section 7). |
+| Field          | Type   | Required | Description                                                                                           |
+| -------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------- |
+| `name`         | string | Yes      | Identifier, unique within the provider.                                                               |
+| `title`        | string | No       | Human-readable name, such as "Send email".                                                            |
+| `description`  | string | No       | What the action does and when to use it.                                                              |
+| `inputSchema`  | object | Yes      | JSON Schema for the arguments. Its `type` MUST be `"object"`.                                         |
+| `outputSchema` | object | No       | JSON Schema for `structuredContent`. Its `type` MUST be `"object"`.                                   |
+| `annotations`  | object | No       | Hints: `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. Not guarantees. |
+| `confirmation` | string | No       | `"none"`, `"prompt"` or `"always"`. Defaults to `"always"` (Section 7).                               |
 
 Providers SHOULD give every action a `title` and a `description`, and every
 argument a `description`, written to make sense to both clients and users.
@@ -239,7 +247,11 @@ Example:
   "inputSchema": {
     "type": "object",
     "properties": {
-      "to": { "type": "array", "items": { "type": "string" }, "description": "Recipient addresses." },
+      "to": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Recipient addresses."
+      },
       "subject": { "type": "string", "description": "Subject line." },
       "body": { "type": "string", "description": "Plain-text body." }
     },
@@ -273,8 +285,9 @@ for any other reason than these and the size limit in Section 10:
 - `confirmation` is added.
 - Only JSON Schema 2020-12 is allowed.
 - MCP's `icons` and `_meta` fields MAY appear and are passed to clients
-  unchanged. The broker MUST NOT fetch icon URLs. Clients MUST ignore
-  `execution`, because Verbs has no equivalent of MCP tasks.
+  unchanged. The broker MUST NOT fetch icon URLs. Clients MUST NOT
+  rely on `execution`, because Verbs has no equivalent of MCP tasks; libraries
+  pass it on unchanged.
 - Only MCP tools have an equivalent. Resources, prompts, sampling and
   elicitation do not.
 
@@ -287,6 +300,11 @@ which providers set when the action ran but failed.
 
 Actions that act on an object refer to it with an opaque string ID returned by
 another action, such as `"msg:4812"`. Clients SHOULD NOT interpret these IDs.
+Providers SHOULD take arguments that decide who is reached, such as
+recipients or people to share with, as explicit values rather than implying
+them through an ID, because the call prompt can only show the arguments. An
+omitted argument SHOULD NOT make an `always` action affect more than it would
+with the argument given.
 
 ## 6. Connections
 
@@ -325,7 +343,7 @@ When a sandboxed client names a provider that is not running, the broker MUST
 still show a window, asking the user to open the application first, and end
 the request with reason `not_running` only once the user closes it. A
 sandboxed client therefore cannot use `RequestConnection` to learn whether an
-application is running. If the user opens the application while this window is
+application is running before the user answers. If the user opens the application while this window is
 shown, the broker MAY continue to the connection prompt. For unsandboxed
 clients the request MAY end at once.
 
@@ -359,6 +377,11 @@ change what an approved action does without asking again.
 A client can drop a connection with `Disconnect`. The broker MUST let the user
 see every connection and revoke it, for example in a settings window, and MUST
 apply revocations immediately, sending `ConnectionChanged` to the client.
+`OpenSettings` asks the broker to show its settings window. It only shows the
+window, so any caller may use it; while the window is open, further calls
+bring it forward rather than opening another. `OpenSettings` does not count
+as the first method call for `SetName`, so a caller can still call `SetName`
+after it.
 
 ### 6.4 Listing
 
@@ -373,10 +396,10 @@ nothing waiting.
 
 Every action has a confirmation level.
 
-| Level | Meaning |
-| --- | --- |
-| `none` | The client may call the action without asking the user. |
-| `prompt` | The provider recommends that the client ask the user first. Clients SHOULD do so. The broker does not check. |
+| Level    | Meaning                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `none`   | The client may call the action without asking the user.                                                          |
+| `prompt` | The provider recommends that the client ask the user first. Clients SHOULD do so. The broker does not check.     |
 | `always` | The broker MUST get the user's approval through a call prompt before every call. The choice is never remembered. |
 
 When `confirmation` is absent, the level is `always`.
@@ -384,15 +407,20 @@ When `confirmation` is absent, the level is `always`.
 ### 7.1 Classification rules
 
 A provider MUST give each action the strictest level that any of these rules
-gives it.
+gives it, judged by the most harmful call the action accepts, not the typical
+one. Providers SHOULD split an action whose arguments can reach very
+different effects, such as a `write_file` that can also write startup files,
+into actions with different levels.
 
 An action MUST be `always` if it:
 
 - **reaches other people**: it sends, posts, publishes, shares, invites,
   comments or replies, or otherwise makes something visible to others;
 - **spends money**: it buys, pays, subscribes, donates or transfers funds;
-- **changes security or account settings**, or reveals secrets such as
-  stored passwords;
+- **sends data the client chose to a server** other than the user's own
+  account with the application, including by opening a URL;
+- **changes security or account settings**, or reveals secrets: credentials
+  the application stores as such, like passwords, keys and tokens;
 - **destroys data permanently**, in a way the user cannot undo in the
   application;
 - **runs code or commands**, such as a shell command, a script or a macro.
@@ -407,23 +435,24 @@ or which view is shown.
 
 ### 7.2 Examples
 
-| Application | Action | Level | Reason |
-| --- | --- | --- | --- |
-| Mail | `search_messages`, `read_message` | `none` | Read-only |
-| Mail | `archive_message`, `move_to_trash`, `create_draft` | `prompt` | Undoable change |
-| Mail | `send_email`, `reply`, `forward` | `always` | Reaches other people |
-| Mail | `empty_trash` | `always` | Permanent deletion |
-| Files | `list_folder`, `read_file` | `none` | Read-only |
-| Files | `move`, `rename`, `trash` | `prompt` | Undoable change |
-| Files | `delete_permanently` | `always` | Permanent deletion |
-| Files | `create_share_link` | `always` | Reaches other people |
-| Music | `now_playing`, `play`, `pause`, `next_track` | `none` | Read-only or transient |
-| Music | `add_to_playlist` | `prompt` | Undoable change |
-| Music | `buy_album` | `always` | Spends money |
-| Password manager | `list_items` | `none` | Read-only, names only |
-| Password manager | `reveal_password` | `always` | Reveals a secret |
-| Chat | `set_status` | `always` | Visible to others |
-| Terminal | `run_command` | `always` | Runs commands |
+| Application      | Action                                             | Level    | Reason                 |
+| ---------------- | -------------------------------------------------- | -------- | ---------------------- |
+| Mail             | `search_messages`, `read_message`                  | `none`   | Read-only              |
+| Mail             | `archive_message`, `move_to_trash`, `create_draft` | `prompt` | Undoable change        |
+| Mail             | `send_email`, `reply`, `forward`                   | `always` | Reaches other people   |
+| Mail             | `empty_trash`                                      | `always` | Permanent deletion     |
+| Files            | `list_folder`, `read_file`                         | `none`   | Read-only              |
+| Files            | `move`, `rename`, `trash`                          | `prompt` | Undoable change        |
+| Files            | `delete_permanently`                               | `always` | Permanent deletion     |
+| Files            | `create_share_link`                                | `always` | Reaches other people   |
+| Music            | `now_playing`, `play`, `pause`, `next_track`       | `none`   | Read-only or transient |
+| Music            | `add_to_playlist`                                  | `prompt` | Undoable change        |
+| Music            | `buy_album`                                        | `always` | Spends money           |
+| Password manager | `list_items`                                       | `none`   | Read-only, names only  |
+| Password manager | `reveal_password`                                  | `always` | Reveals a secret       |
+| Chat             | `set_status`                                       | `always` | Visible to others      |
+| Terminal         | `run_command`                                      | `always` | Runs commands          |
+| Browser          | `open_url`                                         | `always` | Sends data to a server |
 
 ## 8. Prompts
 
@@ -433,18 +462,20 @@ windows, in the language of the user's session. It MUST:
 - render all text from providers and clients as plain text, never markup;
 - keep the provider's text, the client's text and the arguments visibly
   separate;
-- let the user scroll through long content rather than cutting it off;
+- let the user scroll through long content rather than cutting it off,
+  except for long argument values (Section 8.2);
 - show prompts in windows of their own, never attached to or drawn by the
   client;
 - not make allow the default button, and ignore input to a prompt for at
   least 500 ms after it is shown or gains focus, so that a click or key press
   meant for something else cannot answer it;
-- limit how often one client can cause prompts, for example after the user
-  denies one;
+- limit how often one client can cause prompts, counting prompts the client
+  withdrew, for example after the user denies one;
 - not refuse a call prompt because the client is not focused. It MAY instead
   show a notification and open the prompt when the user activates it. Call
   prompts get no activation token from the client, so that a client cannot
-  push a prompt in front of the user;
+  push a prompt in front of the user. Connection prompts may use one, because
+  the user usually starts connecting from the client's own window;
 - not block assistive technologies the user relies on, such as screen readers
   and switch access.
 
@@ -453,24 +484,24 @@ application's desktop file where there is one and the app ID otherwise.
 
 ### 8.1 Connection prompt
 
-The connection prompt names the client and the provider, lists the actions
-grouped by level, and shows the client's reason. For example:
+The connection prompt names the client and the provider, shows the
+provider's app ID under its name, lists the actions
+grouped by level, and shows the client's reason. When the client is already
+connected, it lists only the actions waiting for approval (Section 6.2). For example:
 
 ```text
 Allow Claude to use Mail?
+  (org.example.Mail)
 
-Claude can do these without asking you:
+Without asking you:
   Search messages, Read a message
-Mail recommends that Claude asks you before:
+Mail asks Claude to check with you before:
   Archive a message, Move to trash, Create a draft
-You will be asked each time before Claude can:
+Asks you every time:
   Send email, Empty trash
 
-Reason given by Claude: "To help you sort and answer your email."
+Claude says: "To help you sort and answer your email."
 ```
-
-The first group SHOULD say plainly that those actions run without asking,
-because what they return may leave the device.
 
 ### 8.2 Call prompt
 
@@ -479,9 +510,14 @@ For an `always` action, the call prompt shows, as separate parts:
 1. the client, the provider and the action's name (Section 5.1), such as
    "Allow Claude to send an email with Mail?";
 2. the action's description;
-3. the arguments, as names and values. Unicode control and format characters
-   (general categories Cc and Cf) are shown as visible escapes, and arguments
-   not declared in `inputSchema.properties` are marked as such;
+3. the arguments, as quoted names and values. Unicode control, format and
+   line and paragraph separator characters (general categories Cc, Cf, Zl and
+   Zp) are shown as visible escapes in every text the prompt shows, except
+   that line feeds MAY be shown as line breaks inside the description and the
+   client's reason when those are visibly set apart as quoted text, and
+   arguments not declared in `inputSchema.properties` are marked as such. The
+   broker MAY shorten an argument value longer than 4 KiB, provided it shows
+   how many bytes it left out;
 4. the client's reason, if any, labelled as the client's claim.
 
 It offers allow and deny only. The provider is not contacted until the user
@@ -494,9 +530,15 @@ queue that client's further `always` calls until the prompt is answered. The
 prompt on screen counts toward the limit on waiting calls (Section 10).
 
 If a prompt cannot be shown, or the user denies it, nothing is granted and the
-provider never sees the call. If the provider leaves the bus while a call
+provider never sees the call. When the user denies a call prompt, the client's
+queued `always` calls also end with status 1. If the provider leaves the bus while a call
 prompt for it is shown or queued, the prompt is closed and the call ends with
 reason `failed`.
+
+The broker MUST forward an approved call only if the action's definition is
+still the one the prompt showed; otherwise the call ends with reason `failed`.
+The broker MAY close the prompt as soon as the definition changes or the
+connection is removed.
 
 ## 9. Calls
 
@@ -514,17 +556,22 @@ and the broker later sends exactly one `Finished` signal for that request ID:
   most D-Bus libraries drop signals nobody has subscribed to;
 - the broker MUST send `Finished` only to the connection that made the
   request, and `ActionsChanged` and `ConnectionChanged` to every connection
-  of the client concerned, never as broadcasts;
+  of the client concerned that has called a broker method, never as
+  broadcasts; clients that only listen on a connection SHOULD call a broker
+  method on it first, so that it receives these signals;
 - clients MUST ignore these signals unless they come from the current unique
   owner of `nz.blair.Verbs`, because other programs can send signals too.
 
 Everything else in this document that is per client, including connections,
-limits and rate limits, is per app ID: a client with several D-Bus
+limits and rate limits, is per app ID together with whether the client is
+sandboxed (Section 6.2): a client with several D-Bus
 connections, such as an application and the MCP bridge it started, shares
 them.
 
 `Cancel` ends one of the connection's own open requests at once with reason
-`cancelled`, and does nothing for a request ID with no open request. A waiting
+`cancelled`, and does nothing for a request ID with no open request. A request
+ID stays in use until its `Finished` has been sent, and clients SHOULD NOT
+reuse one before they have received it. A waiting
 or queued prompt is closed. A call already forwarded to the provider keeps
 running, and its result is discarded.
 
@@ -532,11 +579,15 @@ running, and its result is discarded.
 
 `Finished` carries a status and a dictionary of results:
 
-| Status | Meaning | Results |
-| --- | --- | --- |
-| 0 | Success. | `app_id` for `RequestConnection`; `result`, the JSON result, for `Invoke`. A result MAY have `isError: true`. |
-| 1 | The user denied the request. | |
-| 2 | Anything else. | `reason`: `failed`, `not_running`, `prompt_unavailable` or `cancelled`. MAY include `error_message`. |
+| Status | Meaning                      | Results                                                                                                       |
+| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 0      | Success.                     | `app_id` for `RequestConnection`; `result`, the JSON result, for `Invoke`. A result MAY have `isError: true`. |
+| 1      | The user denied the request. |                                                                                                               |
+| 2      | Anything else.               | `reason`: `failed`, `not_running`, `prompt_unavailable` or `cancelled`. MAY include `error_message`.          |
+
+Once a call has been forwarded to the provider, `failed` and `cancelled` do
+not mean that the action did not run. Clients SHOULD NOT retry such a call
+automatically unless the action has `idempotentHint`.
 
 `Invoke` fails with `org.freedesktop.DBus.Error.AccessDenied` both for actions
 the client has not approved and for actions that do not exist, so that clients
@@ -573,24 +624,24 @@ display and logging; providers rely on the broker for access control.
 
 ## 10. Limits
 
-| Item | Limit | When exceeded |
-| --- | --- | --- |
-| Call arguments, as sent by the client | 1 MiB of JSON | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`. |
-| `reason` | 256 characters | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`. |
-| Calls waiting for a prompt, per client | 8 | The broker rejects further `always` calls with `org.freedesktop.DBus.Error.LimitsExceeded`. |
-| Open requests, per client | 64 | The broker rejects further `Invoke` calls with `org.freedesktop.DBus.Error.LimitsExceeded`. |
-| Open `RequestConnection` requests, per client | 1 | The broker rejects further ones with `org.freedesktop.DBus.Error.LimitsExceeded`. |
-| Call result | 1 MiB of JSON | The call ends with reason `failed`. |
-| A provider's action list | 4 MiB of JSON | The broker treats the provider as having no actions. |
+| Item                                                                 | Limit          | When exceeded                                                                               |
+| -------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------- |
+| Call arguments, as sent by the client                                | 1 MiB of JSON  | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`.                  |
+| `reason`                                                             | 256 characters | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`.                  |
+| Calls waiting for a prompt, per client                               | 8              | The broker rejects further `always` calls with `org.freedesktop.DBus.Error.LimitsExceeded`. |
+| Open requests, per client, `Invoke` and `RequestConnection` together | 64             | The broker rejects further requests with `org.freedesktop.DBus.Error.LimitsExceeded`.       |
+| Open `RequestConnection` requests, per client                        | 1              | The broker rejects further ones with `org.freedesktop.DBus.Error.LimitsExceeded`.           |
+| Call result                                                          | 1 MiB of JSON  | The call ends with reason `failed`.                                                         |
+| A provider's action list                                             | 4 MiB of JSON  | The broker treats the provider as having no actions.                                        |
 
 ## 11. Interfaces
 
 The interfaces are defined, with their options and errors, in:
 
-| Interface | Implemented by | File |
-| --- | --- | --- |
-| `nz.blair.Verbs1` | The broker | [dbus/nz.blair.Verbs1.xml](dbus/nz.blair.Verbs1.xml) |
-| `nz.blair.VerbsProvider1` | Providers | [dbus/nz.blair.VerbsProvider1.xml](dbus/nz.blair.VerbsProvider1.xml) |
+| Interface                 | Implemented by | File                                                                 |
+| ------------------------- | -------------- | -------------------------------------------------------------------- |
+| `nz.blair.Verbs1`         | The broker     | [dbus/nz.blair.Verbs1.xml](dbus/nz.blair.Verbs1.xml)                 |
+| `nz.blair.VerbsProvider1` | Providers      | [dbus/nz.blair.VerbsProvider1.xml](dbus/nz.blair.VerbsProvider1.xml) |
 
 Both use only standard `org.freedesktop.DBus.Error` errors.
 
@@ -609,8 +660,9 @@ Both use only standard `org.freedesktop.DBus.Error` errors.
   application is as capable as an unsandboxed one.
 - **Unsandboxed programs** can choose their app ID, send input to other
   windows and edit the broker's storage. As everywhere on the Linux desktop,
-  they are trusted. For them, connections and prompts guard against mistakes
-  and manipulated clients, but are not a security boundary.
+  they are trusted. For them, connections and prompts guard against mistakes,
+  and against manipulated clients that cannot run arbitrary commands, but are
+  not a security boundary.
 - **Connections share the provider's access.** A client connected to a
   provider can do whatever that provider's actions allow. A Files provider
   whose `read_file` is `none` lets a connected client read any file the Files
@@ -626,13 +678,24 @@ Both use only standard `org.freedesktop.DBus.Error` errors.
   reason as its own claim. This defence is weak while arguments are opaque
   IDs: "forward `msg:4812`" does not tell the user which message.
 - **Providers are trusted** to classify their actions correctly and to do
-  what their descriptions say.
+  what their descriptions say. Read-only actions can still show secrets that
+  sit in the user's own content, such as a password-reset email.
+- **Shared app IDs.** A terminal, editor, extension host or plugin system
+  that passes its app ID to what it runs shares its connections with all of
+  it.
+- **Assistive technologies**, including voice control, can answer prompts.
+- **Connections outlive reinstalls** and changes of the account signed in to
+  the provider.
+- **One broker per user.** Several sessions of the same user share one
+  broker, and its prompts appear in one of them.
+- **Look-alike characters** in names and values are not marked.
 - **What clients can learn.** Every client can learn which installed
   applications are Verbs providers. Sandboxed clients cannot learn which of
   them are running, except for providers they are connected to.
 - **Data leaving the device.** After one connection, a client can call `none`
   actions, such as reading mail, without further prompts, and may send what it
-  reads to remote services. The connection prompt says so (Section 8.1).
+  reads to remote services. Where results go once they reach the client is
+  up to the client.
 - **Logging.** The broker MUST NOT log arguments or results by default. It MAY
   keep a history the user can view of which client called which action and
   when.
@@ -664,3 +727,7 @@ the interfaces are declared stable, this document becomes 1.0.
 - **Passing files** with file descriptors, so sandboxed clients can receive
   them.
 - **Toolkit integration** in GTK, Qt and Electron.
+- **Other operating systems.** Action definitions carry nothing specific to
+  Linux, so libraries could publish the same definitions to macOS App Intents,
+  Windows App Actions and Android AppFunctions as well as to Verbs.
+- **Translated prompts.** The reference broker's prompts are English only.

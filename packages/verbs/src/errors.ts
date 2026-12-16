@@ -1,0 +1,312 @@
+/** A method of the broker interface `nz.blair.Verbs1`. */
+export type BrokerMethod =
+  | "SetName"
+  | "ListApps"
+  | "RequestConnection"
+  | "Disconnect"
+  | "ListActions"
+  | "Invoke"
+  | "Cancel"
+  | "OpenSettings";
+
+/** A broker method that starts a request ended by a `Finished` signal. */
+export type RequestMethod = "RequestConnection" | "Invoke";
+
+const TaggedError = <Tag extends string>(tag: Tag) =>
+  class extends Error {
+    readonly _tag: Tag = tag;
+  };
+
+const suffix = (detail: string | undefined): string =>
+  detail === undefined || detail === "" ? "" : `: ${detail}`;
+
+/** An app ID that is not a valid D-Bus well-known bus name. */
+export class InvalidAppId extends TaggedError("InvalidAppId") {
+  /**
+   * @param appId - The app ID as given.
+   */
+  constructor(readonly appId: string) {
+    super(`not a valid app ID: ${JSON.stringify(appId)}`);
+  }
+}
+
+/**
+ * The broker refused the call with `org.freedesktop.DBus.Error.AccessDenied`:
+ * the client has no app ID, is not connected to the provider, or has not
+ * approved the action, which includes actions that do not exist.
+ */
+export class AccessDenied extends TaggedError("AccessDenied") {
+  /**
+   * @param method - The broker method that was refused.
+   * @param detail - The broker's explanation.
+   */
+  constructor(
+    readonly method: BrokerMethod,
+    readonly detail: string,
+  ) {
+    super(`the broker denied ${method}${suffix(detail)}`);
+  }
+}
+
+/**
+ * The broker refused the call with `org.freedesktop.DBus.Error.InvalidArgs`,
+ * for example for arguments that are not a JSON object within the limits or
+ * a `reason` over 256 characters.
+ */
+export class InvalidArgs extends TaggedError("InvalidArgs") {
+  /**
+   * @param method - The broker method that was refused.
+   * @param detail - The broker's explanation.
+   */
+  constructor(
+    readonly method: RequestMethod,
+    readonly detail: string,
+  ) {
+    super(`the broker refused the arguments of ${method}${suffix(detail)}`);
+  }
+}
+
+/**
+ * The broker refused the call with `org.freedesktop.DBus.Error.LimitsExceeded`
+ * because the client has too many open requests or prompts.
+ */
+export class LimitsExceeded extends TaggedError("LimitsExceeded") {
+  /**
+   * @param method - The broker method that was refused.
+   * @param detail - The broker's explanation.
+   */
+  constructor(
+    readonly method: RequestMethod,
+    readonly detail: string,
+  ) {
+    super(`too many open requests for ${method}${suffix(detail)}`);
+  }
+}
+
+/**
+ * The broker refused `SetName`: the client is sandboxed, the name is the app
+ * ID of an installed Flatpak, or the broker otherwise rejected it.
+ */
+export class NameRejected extends TaggedError("NameRejected") {
+  /**
+   * @param appId - The app ID the client asked for.
+   * @param dbusName - The D-Bus error name the broker replied with.
+   * @param detail - The broker's explanation.
+   */
+  constructor(
+    readonly appId: string,
+    readonly dbusName: string,
+    readonly detail: string,
+  ) {
+    super(`the broker refused the name ${appId}${suffix(detail)}`);
+  }
+}
+
+/**
+ * The broker is not running and cannot be started, or it exited before
+ * replying to a method call.
+ */
+export class BrokerGone extends TaggedError("BrokerGone") {
+  /**
+   * @param reason - `not-running` when the broker could not be reached, `exited` when it left during the call.
+   * @param cause - The underlying D-Bus error, if any.
+   */
+  constructor(
+    readonly reason: "not-running" | "exited",
+    cause?: unknown,
+  ) {
+    super(
+      reason === "not-running"
+        ? "the Verbs broker is not running"
+        : "the Verbs broker exited",
+      { cause },
+    );
+  }
+}
+
+/** The broker replied with a D-Bus error the specification does not list for this method. */
+export class BrokerError extends TaggedError("BrokerError") {
+  /**
+   * @param method - The broker method that failed.
+   * @param dbusName - The D-Bus error name.
+   * @param detail - The broker's explanation.
+   */
+  constructor(
+    readonly method: BrokerMethod,
+    readonly dbusName: string,
+    readonly detail: string,
+  ) {
+    super(`${method} failed with ${dbusName}${suffix(detail)}`);
+  }
+}
+
+/** The broker sent a reply or result that does not have the shape the specification defines. */
+export class InvalidReply extends TaggedError("InvalidReply") {
+  /**
+   * @param method - The broker method whose reply or result was malformed.
+   * @param detail - What was wrong with it.
+   */
+  constructor(
+    readonly method: BrokerMethod,
+    readonly detail: string,
+  ) {
+    super(`invalid reply to ${method}: ${detail}`);
+  }
+}
+
+/** The D-Bus session bus could not be reached, or the connection to it failed. */
+export class BusFailed extends TaggedError("BusFailed") {
+  /**
+   * @param operation - What the library was doing on the bus.
+   * @param cause - The underlying error.
+   * @param dbusName - The D-Bus error name, when the bus daemon replied with an error.
+   */
+  constructor(
+    readonly operation: string,
+    cause: unknown,
+    readonly dbusName?: string,
+  ) {
+    super(`the D-Bus connection failed during ${operation}`, { cause });
+  }
+}
+
+/** The client was closed before or while the call ran. */
+export class ClientClosed extends TaggedError("ClientClosed") {
+  constructor() {
+    super("the client is closed");
+  }
+}
+
+/** The user denied the request: `Finished` status 1. */
+export class Denied extends TaggedError("Denied") {
+  /**
+   * @param method - The request the user denied.
+   */
+  constructor(readonly method: RequestMethod) {
+    super(`the user denied ${method}`);
+  }
+}
+
+/**
+ * The provider is not running: `Finished` reason `not_running`. The client
+ * should ask the user to open the application.
+ */
+export class NotRunning extends TaggedError("NotRunning") {
+  /**
+   * @param method - The request that ended.
+   * @param detail - The broker's explanation, if any.
+   */
+  constructor(
+    readonly method: RequestMethod,
+    readonly detail: string | undefined,
+  ) {
+    super(`${method} ended: the provider is not running${suffix(detail)}`);
+  }
+}
+
+/** The broker could not show a prompt: `Finished` reason `prompt_unavailable`. */
+export class PromptUnavailable extends TaggedError("PromptUnavailable") {
+  /**
+   * @param method - The request that ended.
+   * @param detail - The broker's explanation, if any.
+   */
+  constructor(
+    readonly method: RequestMethod,
+    readonly detail: string | undefined,
+  ) {
+    super(`${method} ended: no prompt can be shown${suffix(detail)}`);
+  }
+}
+
+/**
+ * The request was cancelled: the client's `AbortSignal` fired, or the broker
+ * ended it with reason `cancelled`.
+ */
+export class Cancelled extends TaggedError("Cancelled") {
+  /**
+   * @param method - The request that was cancelled.
+   * @param detail - The broker's explanation, if any.
+   */
+  constructor(
+    readonly method: RequestMethod,
+    readonly detail: string | undefined,
+  ) {
+    super(`${method} was cancelled${suffix(detail)}`);
+  }
+}
+
+/**
+ * The request ended with reason `failed`, for example because the app ID is
+ * not an installed provider, the provider failed or left the bus, or the
+ * broker that held the request left the bus. A newer broker may send reasons
+ * this library does not know; they end up here too, with the reason as sent.
+ */
+export class RequestFailed extends TaggedError("RequestFailed") {
+  /**
+   * @param method - The request that failed.
+   * @param reason - The `reason` from `Finished`, usually `failed`.
+   * @param detail - The broker's explanation, if any.
+   */
+  constructor(
+    readonly method: RequestMethod,
+    readonly reason: string,
+    readonly detail: string | undefined,
+  ) {
+    super(`${method} ended: ${reason}${suffix(detail)}`);
+  }
+}
+
+/** Another connection owns the provider's app ID. */
+export class NameTaken extends TaggedError("NameTaken") {
+  /**
+   * @param appId - The app ID that could not be owned.
+   */
+  constructor(readonly appId: string) {
+    super(`cannot own ${appId}: another connection owns it`);
+  }
+}
+
+/** Action names the specification forbids: empty, over 1024 bytes of UTF-8, or containing U+0000. */
+export class InvalidActionNames extends TaggedError("InvalidActionNames") {
+  /**
+   * @param names - The invalid names.
+   */
+  constructor(readonly names: readonly string[]) {
+    super(
+      `invalid action names: ${names.map((name) => JSON.stringify(name)).join(", ")}`,
+    );
+  }
+}
+
+/** The action list is over its 4 MiB JSON limit. */
+export class ActionListTooLarge extends TaggedError("ActionListTooLarge") {
+  /**
+   * @param bytes - The size of the action list in UTF-8 bytes of JSON.
+   * @param limit - The limit in bytes.
+   */
+  constructor(
+    readonly bytes: number,
+    readonly limit: number,
+  ) {
+    super(`the action list is ${bytes} bytes of JSON, over ${limit}`);
+  }
+}
+
+/**
+ * A handler's result was over its 1 MiB JSON limit, so the call
+ * failed. Passed to `onError`.
+ */
+export class ResultTooLarge extends TaggedError("ResultTooLarge") {
+  /**
+   * @param action - The action whose result was too large.
+   * @param bytes - The size of the result in UTF-8 bytes of JSON.
+   * @param limit - The limit in bytes.
+   */
+  constructor(
+    readonly action: string,
+    readonly bytes: number,
+    readonly limit: number,
+  ) {
+    super(`the result of ${action} is ${bytes} bytes of JSON, over ${limit}`);
+  }
+}

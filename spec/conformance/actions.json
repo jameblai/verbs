@@ -1,0 +1,184 @@
+{
+  "description": "Provider action lists (spec Section 5.2). 'kept' lists the action names the broker keeps, with each one's effective confirmation level.",
+  "cases": [
+    {
+      "name": "valid list",
+      "actions": [
+        {
+          "name": "send_email",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          },
+          "confirmation": "always"
+        },
+        {
+          "name": "list_messages",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          },
+          "confirmation": "none"
+        }
+      ],
+      "kept": {
+        "send_email": "always",
+        "list_messages": "none"
+      }
+    },
+    {
+      "name": "missing confirmation means always",
+      "actions": [
+        {
+          "name": "archive",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          }
+        }
+      ],
+      "kept": {
+        "archive": "always"
+      }
+    },
+    {
+      "name": "unknown confirmation means always",
+      "actions": [
+        {
+          "name": "archive",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          },
+          "confirmation": "sometimes"
+        }
+      ],
+      "kept": {
+        "archive": "always"
+      }
+    },
+    {
+      "name": "non-object entry dropped",
+      "actions": [
+        "oops",
+        {
+          "name": "a",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          },
+          "confirmation": "none"
+        }
+      ],
+      "kept": {
+        "a": "none"
+      }
+    },
+    {
+      "name": "missing inputSchema dropped",
+      "actions": [
+        {
+          "name": "a"
+        }
+      ],
+      "kept": {}
+    },
+    {
+      "name": "inputSchema without type object dropped",
+      "actions": [
+        {
+          "name": "a",
+          "inputSchema": {
+            "type": "string"
+          }
+        }
+      ],
+      "kept": {}
+    },
+    {
+      "name": "empty name dropped",
+      "actions": [
+        {
+          "name": "",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          }
+        }
+      ],
+      "kept": {}
+    },
+    {
+      "name": "name with NUL dropped",
+      "actions": [
+        {
+          "name": "a\u0000b",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          }
+        }
+      ],
+      "kept": {}
+    },
+    {
+      "name": "name over 1024 bytes dropped",
+      "actions": [
+        {
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          }
+        }
+      ],
+      "kept": {}
+    },
+    {
+      "name": "colon allowed in name",
+      "actions": [
+        {
+          "name": "mail:send",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          },
+          "confirmation": "prompt"
+        }
+      ],
+      "kept": {
+        "mail:send": "prompt"
+      }
+    },
+    {
+      "name": "duplicate names both dropped",
+      "actions": [
+        {
+          "name": "a",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          }
+        },
+        {
+          "name": "a",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          }
+        },
+        {
+          "name": "b",
+          "inputSchema": {
+            "type": "object",
+            "$schema": "https://json-schema.org/draft/2020-12/schema"
+          },
+          "confirmation": "none"
+        }
+      ],
+      "kept": {
+        "b": "none"
+      }
+    }
+  ]
+}

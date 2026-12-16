@@ -1,0 +1,97 @@
+use crate::Level;
+use serde::{Deserialize, Serialize};
+
+/// A running provider the user can pick in the chooser.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProviderChoice {
+    pub app_id: String,
+    pub name: String,
+    pub icon: Option<String>,
+}
+
+/// Asks which running provider a client should connect to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChooserPrompt {
+    pub client_name: String,
+    pub providers: Vec<ProviderChoice>,
+    pub reason: Option<String>,
+}
+
+/// Asks whether a client may connect to a provider.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectionPrompt {
+    pub client_name: String,
+    pub provider_name: String,
+    pub provider_app_id: String,
+    /// The `Icon` key of the provider's desktop file.
+    pub provider_icon: Option<String>,
+    /// Each action's level and display name.
+    pub actions: Vec<(Level, String)>,
+    pub reason: Option<String>,
+    /// The client's activation token, given to the prompt window by its
+    /// environment rather than in the message.
+    #[serde(skip)]
+    pub activation_token: Option<String>,
+}
+
+/// One argument of a call, as the call prompt shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PromptArgument {
+    pub name: String,
+    /// The value, numbers exactly as written, with control, format and
+    /// line or paragraph separator characters escaped. The broker may
+    /// shorten a long value, saying how many bytes it left out.
+    pub value: String,
+    pub declared: bool,
+}
+
+/// Asks whether a client may call an `always` action.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CallPrompt {
+    pub client_name: String,
+    pub provider_name: String,
+    /// The provider's app ID, given only when another installed app has the
+    /// provider's name.
+    pub provider_app_id: Option<String>,
+    /// The `Icon` key of the provider's desktop file.
+    pub provider_icon: Option<String>,
+    pub action_name: String,
+    pub description: Option<String>,
+    pub arguments: Vec<PromptArgument>,
+    pub reason: Option<String>,
+}
+
+/// Tells the user to open a provider a sandboxed client asked for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NotRunningPrompt {
+    pub client_name: String,
+    pub provider_name: String,
+    /// The provider's app ID, given only when another installed app has the
+    /// provider's name.
+    pub provider_app_id: Option<String>,
+    /// The `Icon` key of the provider's desktop file.
+    pub provider_icon: Option<String>,
+}
+
+/// The one JSON line the broker writes to `verbs-prompter`'s stdin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptRequest {
+    Chooser(ChooserPrompt),
+    Connection(ConnectionPrompt),
+    Call(CallPrompt),
+    NotRunning(NotRunningPrompt),
+}
+
+/// The one JSON line `verbs-prompter` writes to stdout before it exits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptReply {
+    Allow,
+    Deny,
+    /// The app ID the user picked in the chooser.
+    Picked(String),
+    Cancelled,
+    /// The user closed the not-running window.
+    Closed,
+}

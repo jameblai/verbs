@@ -13,16 +13,40 @@ Status: early exploration, nothing is stable.
 
 ## Layout
 
-| Path | Contents |
-| --- | --- |
-| `spec/` | The Verbs specification, rationale, D-Bus interfaces and action JSON Schema |
+| Path                   | Contents                                                                    |
+| ---------------------- | --------------------------------------------------------------------------- |
+| `spec/`                | The Verbs specification, rationale, D-Bus interfaces and action JSON Schema |
+| `GLOSSARY.md`          | The words this project uses, and the ones to avoid                          |
+| `broker/`              | The broker, in Rust, on the bus name `nz.blair.Verbs`                       |
+| `protocol/`            | Messages and prompt texts shared by the broker and its windows              |
+| `ui/`                  | The GTK4 prompt and settings windows the broker starts                      |
+| `packages/verbs/`      | TypeScript library for providers and clients                                |
+| `packages/cli/`        | `verbs`, a command-line client for scripts and testing                      |
+| `packages/mcp-bridge/` | `verbs-mcp`, an MCP server that exposes connected apps' actions as tools    |
+| `examples/notes/`      | An Electron notes app that exposes actions                                  |
+| `docs/ideas/`          | Ideas parked for later                                                      |
 
-Planned:
+## Development
 
-| Path | Contents |
-| --- | --- |
-| `broker/` | The Verbs broker, in Rust, on the bus name `nz.blair.Verbs`, with its prompt and settings windows |
-| `packages/verbs/` | TypeScript library for providers and clients, which also owns the app ID bus name for Electron apps |
-| `packages/cli/` | `verbs` command for scripts and testing, which handles request IDs and signals |
-| `packages/mcp-bridge/` | MCP server that exposes Verbs actions to MCP clients such as Claude Desktop. Will hold the MCP mapping |
-| `examples/electron-demo/` | Electron demo application that exposes actions |
+Requires Bun, Rust, GTK 4 development files and D-Bus.
+
+```sh
+bun install
+cargo build
+bun run check
+```
+
+`bun run check` checks formatting, lint and types. Tests run on a private
+session bus:
+
+```sh
+dbus-run-session -- cargo test
+cargo clippy --all-targets -- -D warnings
+(cd packages/verbs && bun run test:dbus)
+```
+
+`bun run test:dbus` works the same in `packages/cli`, `packages/mcp-bridge` and
+`examples/notes`. CI runs all of these on every pull request.
+
+To try it, run `target/debug/verbs-broker` in a desktop session, then start the
+notes example and connect to it with `verbs`; see `examples/notes/README.md`.

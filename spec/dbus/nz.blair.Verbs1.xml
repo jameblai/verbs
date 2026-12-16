@@ -15,8 +15,9 @@
       Clients MUST ignore signals that do not come from the current unique
       owner of ``nz.blair.Verbs``.
 
-      The broker MUST reject every method except ``SetName`` and
-      ``NotifyActionsChanged`` from a caller with an empty app ID with
+      The broker MUST reject every method except ``SetName``,
+      ``OpenSettings`` and ``NotifyActionsChanged`` from a caller with an
+      empty app ID with
       ``org.freedesktop.DBus.Error.AccessDenied``.
       Property reads and the standard ``org.freedesktop.DBus.Properties``,
       ``Introspectable`` and ``Peer`` interfaces are exempt.
@@ -37,7 +38,7 @@
         @app_id: The app ID to use for this D-Bus connection.
 
         Lets an unsandboxed client choose its app ID. It MUST be called
-        before any other method, at most once per D-Bus connection. Child
+        before any other method except ``OpenSettings``, and succeeds at most once per D-Bus connection. Child
         processes do not inherit it. If the broker restarts, the client calls
         it again.
 
@@ -45,8 +46,8 @@
         there is one, and the app ID otherwise.
 
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the caller
-        is sandboxed or has already called a method other than property
-        reads and the standard ``Properties``, ``Introspectable`` and
+        is sandboxed or has already called a method other than
+        ``OpenSettings``, property reads and the standard ``Properties``, ``Introspectable`` and
         ``Peer`` interfaces, and with
         ``org.freedesktop.DBus.Error.InvalidArgs`` if @app_id is not a valid
         D-Bus well-known name or is the app ID of an installed Flatpak.
@@ -215,10 +216,22 @@
 
         Called by a provider when its action list has changed. The broker
         fetches the list again. The broker MUST ignore the call unless it
-        comes from a running provider's unique bus name. Callers with an
-        empty app ID may call it.
+        comes from the unique bus name that owns a provider's app ID, whether
+        or not the provider counts as running yet. Callers with an empty app
+        ID may call it.
     -->
     <method name="NotifyActionsChanged"/>
+
+    <!--
+        OpenSettings:
+
+        Shows the broker's settings window, where the user can see and remove
+        connections (Section 6.3). Any caller may call it, including one with
+        an empty app ID. While the window is open, further calls bring it
+        forward instead of opening another. It does not count as the first
+        method call for ``SetName``.
+    -->
+    <method name="OpenSettings"/>
 
     <!--
         Finished:
@@ -251,9 +264,9 @@
         ActionsChanged:
         @app_id: App ID of the provider.
 
-        Sent to every connection of each connected client, never as a
-        broadcast, when the
-        actions it can see from the provider have changed.
+        Sent to every connection of each connected client that has called a
+        broker method, never as a broadcast, when the actions it can see from
+        the provider have changed.
     -->
     <signal name="ActionsChanged">
       <arg type="s" name="app_id"/>
@@ -264,9 +277,9 @@
         @app_id: App ID of the provider.
         @connected: Whether the client is now connected.
 
-        Sent to every connection of the client, never as a broadcast, when
-        its connection is
-        created or revoked.
+        Sent to every connection of the client that has called a broker
+        method, never as a broadcast, when its connection is created or
+        revoked.
     -->
     <signal name="ConnectionChanged">
       <arg type="s" name="app_id"/>

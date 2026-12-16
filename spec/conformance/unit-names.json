@@ -1,0 +1,45 @@
+{
+  "description": "systemd unit name of the caller -> app ID, following xdg-desktop-portal's shared/xdp-app-info-host.c. Empty means no app ID. The Flatpak-scope case shows the raw result; the rule that unsandboxed callers never get an installed Flatpak's app ID is applied afterwards.",
+  "cases": [
+    {
+      "unit": "app-gnome-org.gnome.TextEditor-1234.scope",
+      "app_id": "org.gnome.TextEditor"
+    },
+    {
+      "unit": "app-org.example.Mail-5678.scope",
+      "app_id": "org.example.Mail"
+    },
+    {
+      "unit": "app-kde-org.kde.konsole@a1b2c3.service",
+      "app_id": "org.kde.konsole"
+    },
+    {
+      "unit": "app-org.kde.dolphin.service",
+      "app_id": "org.kde.dolphin"
+    },
+    {
+      "unit": "app-gnome-org.gnome.Nautilus-autostart.service",
+      "app_id": "org.gnome.Nautilus"
+    },
+    {
+      "unit": "app-gnome-com.example.My\\x2dApp-99.scope",
+      "app_id": "com.example.My-App"
+    },
+    {
+      "unit": "app-flatpak-org.example.Mail-42.scope",
+      "app_id": "org.example.Mail"
+    },
+    {
+      "unit": "vte-spawn-0d3f.scope",
+      "app_id": ""
+    },
+    {
+      "unit": "session-2.scope",
+      "app_id": ""
+    },
+    {
+      "unit": "app-.scope",
+      "app_id": ""
+    }
+  ]
+}

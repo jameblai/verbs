@@ -1,0 +1,28 @@
+{
+  "name": "@verbs/example-notes",
+  "productName": "Verbs Notes",
+  "version": "0.1.0",
+  "description": "A small Electron notes app that offers its notes as Verbs actions",
+  "type": "module",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "bun build src/main.ts --outdir dist --target node --external electron --external x11 && bun build src/preload.ts --outfile dist/preload.cjs --target node --format cjs --external electron && bun build src/index.html --outdir dist",
+    "start": "bun run build && electron .",
+    "install-desktop": "bun src/desktop-file.ts install",
+    "uninstall-desktop": "bun src/desktop-file.ts uninstall",
+    "typecheck": "tsc -p .",
+    "test": "bun test",
+    "test:dbus": "dbus-run-session -- env VERBS_DBUS_TESTS=1 bun test"
+  },
+  "dependencies": {
+    "@verbs/verbs": "workspace:*",
+    "zod": "^4.2"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^22.0.0",
+    "electron": "^45.7.0",
+    "typescript": "^5.7.0"
+  }
+}

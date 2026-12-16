@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Verbs Settings
+Comment=See and remove the connections between assistants and apps
+Icon=preferences-system
+Exec=busctl --user call nz.blair.Verbs /nz/blair/Verbs nz.blair.Verbs1 OpenSettings
+Categories=Settings;
+Keywords=Verbs;assistant;permissions;
