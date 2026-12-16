@@ -1,0 +1,15 @@
+{
+  "name": "@verbs/docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync-assets": "rm -rf public/dbus public/schema && mkdir -p public && cp -R ../spec/dbus ../spec/schema public/",
+    "dev": "bun run sync-assets && vitepress dev",
+    "build": "bun run sync-assets && vitepress build"
+  },
+  "devDependencies": {
+    "mermaid": "^11.12.0",
+    "vitepress": "^1.6.4",
+    "vitepress-plugin-mermaid": "^2.0.17"
+  }
+}

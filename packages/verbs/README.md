@@ -1,9 +1,6 @@
 # @verbs/verbs
 
-TypeScript library for [Verbs](../../spec/verbs.md) providers and clients. A
-provider is an application that exposes actions; a client, such as an AI
-assistant, calls them through the Verbs broker, which asks the user when an
-action needs it.
+TypeScript library for [Verbs](../../spec/verbs.md) providers and clients.
 
 ## Provider
 
@@ -28,22 +25,13 @@ await provider.close();
 ```
 
 - `input` and `output` accept any [Standard Schema](https://standardschema.dev)
-  that also implements Standard JSON Schema, such as Zod 4, ArkType or
-  Valibot with `@valibot/to-json-schema`. `fromJsonSchema` wraps a plain JSON
-  Schema instead. Arguments are validated before the handler runs.
-- `confirmation` is `"none"`, `"prompt"` or `"always"`, and defaults to
-  `"always"`. Choose it by the rules in Section 7.1 of the spec.
-- A handler returns a string, which becomes the result's text, or an object,
-  which is checked against `output` and sent as `structuredContent`. It
-  returns `fail(message)` for an error the client should see; anything it
-  throws is treated as a bug and the client gets no details.
-- `provider.setActions(...)` replaces the action list at runtime, for example
-  when a feature flag changes.
-- The provider owns its app ID as a bus name, so it also works for apps that
-  do not, such as Electron apps.
+  with JSON Schema support (Zod 4, ArkType, Valibot) or `fromJsonSchema(...)`.
+- `confirmation` is `"none"`, `"prompt"` or `"always"` (default `"always"`).
+- Return a string, an object matching `output`, or `fail(message)` for
+  user-facing errors. Call `provider.setActions(...)` to update actions at
+  runtime.
 
-The broker only finds providers that have a desktop file with
-`Implements=nz.blair.VerbsProvider1;`. `desktopEntry` writes one:
+Providers need a desktop file with `Implements=nz.blair.VerbsProvider1;`:
 
 ```ts
 desktopEntry({ appId: "org.example.Hello", name: "Hello", exec: ["hello"] });
@@ -63,33 +51,15 @@ else console.error(result.error.message);
 await client.close();
 ```
 
-Clients call `listApps`, `requestConnection` (or `chooseApp`, to let the user
-pick the provider) and `listActions` before `invoke`. A client that has no app
-ID of its own, such as a script started from a terminal, passes `name` to
-`connectClient`.
+Use `listApps`, `requestConnection` (or `chooseApp`) and `listActions` before
+`invoke`. Pass `name` to `connectClient` when running without a process app ID.
 
-## Errors
+## Notes
 
-- Setup throws: `createProvider`, `connectClient`, `setActions` and
-  `desktopEntry` throw the error classes listed in their documentation.
-  `isCreateProviderError` and `isConnectClientError` tell them apart from
-  unexpected errors.
-- Client calls return `{ success: true, data }` or
-  `{ success: false, error }`. Every error has a `_tag`, so a `switch` on it
-  is checked for exhaustiveness. `ok` and `err` make such results, for code
-  that passes them on.
-
-`Provider` and `Client` also support `await using`, which closes them at the
-end of the scope.
-
-## Bus
-
-The library connects to `DBUS_SESSION_BUS_ADDRESS`, or to the user bus
-socket in `XDG_RUNTIME_DIR` or `/run/user/<uid>` when that variable is not
-set. Pass `busAddress` to use another bus.
-
-## Bundling
-
-The package ships TypeScript sources. Bundlers handle them directly. When
-bundling for Node or Electron, mark `x11` as external: the D-Bus library
-loads it optionally, for example `bun build --external x11`.
+- **Errors**: setup functions throw; client methods return
+  `{ success: true, data } | { success: false, error }` with tagged errors
+  (`_tag`). Both `Provider` and `Client` support `await using`.
+- **Bus**: uses `DBUS_SESSION_BUS_ADDRESS`, falling back to
+  `$XDG_RUNTIME_DIR/bus` or `/run/user/<uid>/bus`, or `busAddress`.
+- **Bundling**: ships TypeScript sources. Mark `x11` as external when bundling
+  for Node or Electron (e.g. `bun build --external x11`).
