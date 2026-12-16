@@ -1,4 +1,8 @@
-.VPHero .text,
+.VPHero .text {
+  max-width: none;
+  text-wrap: balance;
+}
+
 .VPHero .tagline {
   text-wrap: balance;
 }
