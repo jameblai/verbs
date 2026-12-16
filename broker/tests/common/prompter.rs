@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::watch;
 use verbs_broker::prompt::{
-    Answer, BoxFuture, CallPrompt, ChooserPrompt, Choice, ConnectionPrompt, NotRunningPrompt, Prompter,
+    Answer, BoxFuture, CallPrompt, Choice, ChooserPrompt, ConnectionPrompt, NotRunningPrompt,
+    Prompter,
 };
 
 #[derive(Default)]
@@ -56,7 +57,13 @@ impl ScriptedPrompter {
     }
 
     pub fn call_prompts(&self) -> Vec<CallPrompt> {
-        self.seen.lock().unwrap().calls.iter().map(|(_, p)| p.clone()).collect()
+        self.seen
+            .lock()
+            .unwrap()
+            .calls
+            .iter()
+            .map(|(_, p)| p.clone())
+            .collect()
     }
 
     pub fn connection_prompts(&self) -> Vec<ConnectionPrompt> {

@@ -11,7 +11,10 @@ use zbus::names::BusName;
 use zbus::zvariant::Value;
 
 impl Inner {
-    pub(super) fn spawn_name_owner_watcher(self: &Arc<Self>, mut owner_changes: NameOwnerChangedStream) {
+    pub(super) fn spawn_name_owner_watcher(
+        self: &Arc<Self>,
+        mut owner_changes: NameOwnerChangedStream,
+    ) {
         let me = self.clone();
         tokio::spawn(async move {
             loop {
@@ -47,7 +50,15 @@ impl Inner {
     }
 
     pub(super) async fn check_all_provider_owners(self: &Arc<Self>) {
-        let names: Vec<String> = self.state.lock().unwrap().index.providers().iter().map(|e| e.id.clone()).collect();
+        let names: Vec<String> = self
+            .state
+            .lock()
+            .unwrap()
+            .index
+            .providers()
+            .iter()
+            .map(|e| e.id.clone())
+            .collect();
         for name in names {
             self.check_provider_owner(&name).await;
         }
@@ -55,7 +66,12 @@ impl Inner {
 
     async fn check_provider_owner(self: &Arc<Self>, name: &str) {
         let owner = match BusName::try_from(name) {
-            Ok(n) => self.dbus.get_name_owner(n).await.ok().map(|o| o.to_string()),
+            Ok(n) => self
+                .dbus
+                .get_name_owner(n)
+                .await
+                .ok()
+                .map(|o| o.to_string()),
             Err(_) => None,
         };
         self.provider_owner_changed(name, owner).await;
@@ -66,7 +82,8 @@ impl Inner {
         let old = self.state.lock().unwrap().providers.remove(name);
         if let Some(old) = old {
             old.owner_gone.cancel();
-            self.signal_visible_action_changes(name, &old.actions, &[]).await;
+            self.signal_visible_action_changes(name, &old.actions, &[])
+                .await;
         }
         let Some(unique) = new_owner else { return };
         let id = self.identify(&unique).await;
@@ -102,7 +119,9 @@ impl Inner {
     pub(super) fn spawn_fetch_actions(self: &Arc<Self>, name: &str) {
         let (unique, owner_gone) = {
             let mut st = self.state.lock().unwrap();
-            let Some(r) = st.providers.get_mut(name) else { return };
+            let Some(r) = st.providers.get_mut(name) else {
+                return;
+            };
             if r.fetching {
                 r.fetch_again = true;
                 return;
@@ -120,19 +139,40 @@ impl Inner {
         });
     }
 
-    async fn fetch_actions_until_current(&self, name: &str, unique: &str, owner_gone: &CancellationToken) {
+    async fn fetch_actions_until_current(
+        &self,
+        name: &str,
+        unique: &str,
+        owner_gone: &CancellationToken,
+    ) {
         let path = object_path_for(name);
         loop {
             let body = (HashMap::<&str, Value<'_>>::new(),);
-            let call = self.conn.call_method(Some(unique), path.as_str(), Some(PROVIDER_INTERFACE), "ListActions", &body);
+            let call = self.conn.call_method(
+                Some(unique),
+                path.as_str(),
+                Some(PROVIDER_INTERFACE),
+                "ListActions",
+                &body,
+            );
             let actions = match tokio::time::timeout(LIST_ACTIONS_TIMEOUT, call).await {
-                Ok(Ok(reply)) => reply.body().deserialize::<String>().map(|s| parse_action_list(&s)).unwrap_or_default(),
+                Ok(Ok(reply)) => reply
+                    .body()
+                    .deserialize::<String>()
+                    .map(|s| parse_action_list(&s))
+                    .unwrap_or_default(),
                 _ => Vec::new(),
             };
             let new = Arc::new(actions);
             let (old, again) = {
                 let mut st = self.state.lock().unwrap();
-                let Some(r) = st.providers.get_mut(name).filter(|_| !owner_gone.is_cancelled()) else { return };
+                let Some(r) = st
+                    .providers
+                    .get_mut(name)
+                    .filter(|_| !owner_gone.is_cancelled())
+                else {
+                    return;
+                };
                 r.listed = true;
                 let old = std::mem::replace(&mut r.actions, new.clone());
                 r.actions_replaced.notify_waiters();
@@ -168,7 +208,11 @@ impl Inner {
             let mut st = self.state.lock().unwrap();
             let old = std::mem::replace(&mut st.index, new.clone());
             let only_in = |a: &DesktopIndex, b: &DesktopIndex| -> Vec<String> {
-                a.providers().iter().filter(|e| b.provider(&e.id).is_none()).map(|e| e.id.clone()).collect()
+                a.providers()
+                    .iter()
+                    .filter(|e| b.provider(&e.id).is_none())
+                    .map(|e| e.id.clone())
+                    .collect()
             };
             (only_in(&new, &old), only_in(&old, &new))
         };

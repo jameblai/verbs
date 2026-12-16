@@ -47,23 +47,35 @@ pub fn parse_action_list(text: &str) -> Vec<Action> {
     if text.len() > json::MAX_ACTION_LIST_BYTES {
         return Vec::new();
     }
-    let Ok(Node { value: Value::Array(items), .. }) = json::parse(text, Mode::Lenient) else {
+    let Ok(Node {
+        value: Value::Array(items),
+        ..
+    }) = json::parse(text, Mode::Lenient)
+    else {
         return Vec::new();
     };
     let mut candidates: Vec<Action> = Vec::new();
     let mut counts = std::collections::HashMap::new();
     for item in &items {
-        let Some(name) = item.get("name").and_then(Node::as_str).filter(|n| valid_action_name(n)) else {
+        let Some(name) = item
+            .get("name")
+            .and_then(Node::as_str)
+            .filter(|n| valid_action_name(n))
+        else {
             continue;
         };
         *counts.entry(name).or_insert(0usize) += 1;
-        let Some(schema) = item.get("inputSchema").filter(|s| s.get("type").and_then(Node::as_str) == Some("object")) else {
+        let Some(schema) = item
+            .get("inputSchema")
+            .filter(|s| s.get("type").and_then(Node::as_str) == Some("object"))
+        else {
             continue;
         };
-        let title = item
-            .get("title")
-            .and_then(Node::as_str)
-            .or_else(|| item.get("annotations").and_then(|a| a.get("title")).and_then(Node::as_str));
+        let title = item.get("title").and_then(Node::as_str).or_else(|| {
+            item.get("annotations")
+                .and_then(|a| a.get("title"))
+                .and_then(Node::as_str)
+        });
         let declared_args = match schema.get("properties").map(|p| &p.value) {
             Some(Value::Object(m)) => m.iter().map(|(k, _)| k.clone()).collect(),
             _ => Vec::new(),
@@ -73,7 +85,10 @@ pub fn parse_action_list(text: &str) -> Vec<Action> {
             level: Level::from_confirmation(item.get("confirmation")),
             raw: text[item.start..item.end].to_string(),
             display_name: title.unwrap_or(name).to_string(),
-            description: item.get("description").and_then(Node::as_str).map(str::to_string),
+            description: item
+                .get("description")
+                .and_then(Node::as_str)
+                .map(str::to_string),
             declared_args,
         });
     }
@@ -98,7 +113,9 @@ mod tests {
 
     #[test]
     fn declared_arguments_come_from_input_schema_properties() {
-        let list = parse_action_list(r#"[{"name":"a","inputSchema":{"type":"object","properties":{"to":{},"n":{}}}}]"#);
+        let list = parse_action_list(
+            r#"[{"name":"a","inputSchema":{"type":"object","properties":{"to":{},"n":{}}}}]"#,
+        );
         assert_eq!(list[0].declared_args, ["to", "n"]);
     }
 }

@@ -7,8 +7,13 @@ use verbs_broker::identity::{self, Kind};
 use verbs_broker::{json, unit};
 
 fn check_cases(file: &str, failure: impl Fn(&Value) -> Option<String>) {
-    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance").join(file);
-    let doc: Value = serde_json::from_slice(&std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap();
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../spec/conformance")
+        .join(file);
+    let doc: Value = serde_json::from_slice(
+        &std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())),
+    )
+    .unwrap();
     let cases = doc["cases"].as_array().unwrap();
     assert!(!cases.is_empty());
     let failures: Vec<String> = cases.iter().filter_map(failure).collect();
@@ -28,10 +33,16 @@ fn arguments_json() {
 fn actions_json() {
     check_cases("actions.json", |c| {
         let text = serde_json::to_string(&c["actions"]).unwrap();
-        let got: BTreeMap<String, String> =
-            parse_action_list(&text).into_iter().map(|a| (a.name, a.level.as_str().to_string())).collect();
-        let want: BTreeMap<String, String> =
-            c["kept"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
+        let got: BTreeMap<String, String> = parse_action_list(&text)
+            .into_iter()
+            .map(|a| (a.name, a.level.as_str().to_string()))
+            .collect();
+        let want: BTreeMap<String, String> = c["kept"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
+            .collect();
         (got != want).then(|| format!("{}: expected {want:?}, got {got:?}", c["name"]))
     });
 }
@@ -40,7 +51,10 @@ fn actions_json() {
 fn actions_are_passed_on_unchanged() {
     let text = r#"[ {"name":"a", "inputSchema":{"type":"object"},"x":1.0e2, "_meta":{"k":"é"}} ]"#;
     let a = parse_action_list(text);
-    assert_eq!(a[0].raw, r#"{"name":"a", "inputSchema":{"type":"object"},"x":1.0e2, "_meta":{"k":"é"}}"#);
+    assert_eq!(
+        a[0].raw,
+        r#"{"name":"a", "inputSchema":{"type":"object"},"x":1.0e2, "_meta":{"k":"é"}}"#
+    );
 }
 
 #[test]
@@ -73,13 +87,22 @@ fn cgroup(unit: &str) -> String {
 #[test]
 fn unit_app_id_needs_a_desktop_file_and_is_never_an_installed_flatpak() {
     let d = tempfile::tempdir().unwrap();
-    write(d.path().join("data/applications/org.example.Mail.desktop"), "[Desktop Entry]\nName=Mail\n");
-    write(d.path().join("data/applications/org.example.Flat.desktop"), "[Desktop Entry]\nName=Flat\n");
+    write(
+        d.path().join("data/applications/org.example.Mail.desktop"),
+        "[Desktop Entry]\nName=Mail\n",
+    );
+    write(
+        d.path().join("data/applications/org.example.Flat.desktop"),
+        "[Desktop Entry]\nName=Flat\n",
+    );
     std::fs::create_dir_all(d.path().join("flatpak/app/org.example.Flat")).unwrap();
     let paths = paths_in(d.path());
     let index = DesktopIndex::scan(&paths);
     let app_id = |unit| identity::host_app_id(&paths, &index, &cgroup(unit));
-    assert_eq!(app_id("app-gnome-org.example.Mail-1.scope"), "org.example.Mail");
+    assert_eq!(
+        app_id("app-gnome-org.example.Mail-1.scope"),
+        "org.example.Mail"
+    );
     assert_eq!(app_id("app-gnome-org.example.Other-1.scope"), "");
     assert_eq!(app_id("app-gnome-org.example.Flat-1.scope"), "");
     assert_eq!(app_id("app-flatpak-org.example.Flat-42.scope"), "");
@@ -88,10 +111,16 @@ fn unit_app_id_needs_a_desktop_file_and_is_never_an_installed_flatpak() {
 #[test]
 fn processes_are_identified_as_flatpak_other_sandbox_or_host() {
     let d = tempfile::tempdir().unwrap();
-    write(d.path().join("data/applications/org.example.Mail.desktop"), "[Desktop Entry]\nName=Mail\n");
+    write(
+        d.path().join("data/applications/org.example.Mail.desktop"),
+        "[Desktop Entry]\nName=Mail\n",
+    );
     let proc_ = d.path().join("proc");
     let mail_unit = cgroup("app-gnome-org.example.Mail-1.scope");
-    write(proc_.join("10/root/.flatpak-info"), "[Application]\nname=org.example.Flat\n[Instance]\nname=nope\n");
+    write(
+        proc_.join("10/root/.flatpak-info"),
+        "[Application]\nname=org.example.Flat\n[Instance]\nname=nope\n",
+    );
     write(proc_.join("10/cgroup"), &mail_unit);
     write(proc_.join("11/cgroup"), &cgroup("snap.foo.foo-1.scope"));
     std::fs::create_dir_all(proc_.join("11/root")).unwrap();

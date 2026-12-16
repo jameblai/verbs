@@ -29,13 +29,21 @@ fn shape(xml: &str, iface: &str) -> Shape {
                     Some(zbus_xml::ArgDirection::Out) => "out",
                     _ => "in",
                 };
-                (a.name().unwrap_or("").to_string(), a.ty().to_string(), dir.to_string())
+                (
+                    a.name().unwrap_or("").to_string(),
+                    a.ty().to_string(),
+                    dir.to_string(),
+                )
             })
             .collect();
         s.methods.insert(m.name().to_string(), args);
     }
     for sig in i.signals() {
-        let args = sig.args().iter().map(|a| (a.name().unwrap_or("").to_string(), a.ty().to_string())).collect();
+        let args = sig
+            .args()
+            .iter()
+            .map(|a| (a.name().unwrap_or("").to_string(), a.ty().to_string()))
+            .collect();
         s.signals.insert(sig.name().to_string(), args);
     }
     for p in i.properties() {
@@ -44,7 +52,10 @@ fn shape(xml: &str, iface: &str) -> Shape {
             zbus_xml::PropertyAccess::Write => "write",
             zbus_xml::PropertyAccess::ReadWrite => "readwrite",
         };
-        s.properties.insert(p.name().to_string(), (p.ty().to_string(), access.to_string()));
+        s.properties.insert(
+            p.name().to_string(),
+            (p.ty().to_string(), access.to_string()),
+        );
     }
     s
 }
@@ -55,7 +66,8 @@ async fn exported_interface_matches_spec() {
     let mut env = Env::new(Answer::Deny);
     env.start().await;
 
-    let spec_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/dbus/nz.blair.Verbs1.xml");
+    let spec_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/dbus/nz.blair.Verbs1.xml");
     let spec_xml = std::fs::read_to_string(spec_path).unwrap();
     let want = shape(&spec_xml, IFACE);
     assert_eq!(want.methods.len(), 8);
@@ -65,14 +77,24 @@ async fn exported_interface_matches_spec() {
     let c = Client::new().await;
     let reply = c
         .conn
-        .call_method(Some(BROKER), PATH, Some("org.freedesktop.DBus.Introspectable"), "Introspect", &())
+        .call_method(
+            Some(BROKER),
+            PATH,
+            Some("org.freedesktop.DBus.Introspectable"),
+            "Introspect",
+            &(),
+        )
         .await
         .unwrap();
     let got_xml: String = reply.body().deserialize().unwrap();
     let got = shape(&got_xml, IFACE);
     assert_eq!(got, want);
 
-    for std_iface in ["org.freedesktop.DBus.Properties", "org.freedesktop.DBus.Introspectable", "org.freedesktop.DBus.Peer"] {
+    for std_iface in [
+        "org.freedesktop.DBus.Properties",
+        "org.freedesktop.DBus.Introspectable",
+        "org.freedesktop.DBus.Peer",
+    ] {
         assert!(got_xml.contains(std_iface), "{std_iface} missing");
     }
 }

@@ -40,12 +40,25 @@ fn destination(hdr: &Header<'_>) -> String {
 
 #[interface(name = "nz.blair.VerbsProvider1")]
 impl FakeProvider {
-    async fn list_actions(&self, #[zbus(header)] hdr: Header<'_>, options: HashMap<String, OwnedValue>) -> fdo::Result<String> {
+    async fn list_actions(
+        &self,
+        #[zbus(header)] hdr: Header<'_>,
+        options: HashMap<String, OwnedValue>,
+    ) -> fdo::Result<String> {
         let _ = options;
         self.state.list_actions_calls.fetch_add(1, Ordering::SeqCst);
-        self.state.list_actions_destinations.lock().unwrap().push(destination(&hdr));
+        self.state
+            .list_actions_destinations
+            .lock()
+            .unwrap()
+            .push(destination(&hdr));
         let actions = self.state.actions.lock().unwrap().clone();
-        let _ = self.state.list_actions_open.subscribe().wait_for(|open| *open).await;
+        let _ = self
+            .state
+            .list_actions_open
+            .subscribe()
+            .wait_for(|open| *open)
+            .await;
         if self.state.list_actions_fails.load(Ordering::SeqCst) {
             return Err(fdo::Error::Failed("cannot list".into()));
         }
@@ -60,7 +73,13 @@ impl FakeProvider {
         arguments: String,
         context: HashMap<String, OwnedValue>,
     ) -> fdo::Result<String> {
-        let call = ProviderCall { call_id, action: action.clone(), arguments, context, destination: destination(&hdr) };
+        let call = ProviderCall {
+            call_id,
+            action: action.clone(),
+            arguments,
+            context,
+            destination: destination(&hdr),
+        };
         self.state.calls.lock().unwrap().push(call);
         if action == "slow" {
             self.state.release.notified().await;
@@ -104,7 +123,12 @@ async fn start(app_id: &str, actions: &str, list_actions_open: bool) -> Provider
     });
     let conn = zbus::connection::Builder::session()
         .unwrap()
-        .serve_at(object_path_for(app_id), FakeProvider { state: state.clone() })
+        .serve_at(
+            object_path_for(app_id),
+            FakeProvider {
+                state: state.clone(),
+            },
+        )
         .unwrap()
         .name(app_id.to_string())
         .unwrap()
@@ -122,7 +146,10 @@ impl Provider {
     }
 
     pub async fn notify_changed(&self) {
-        self.conn.call_method(Some(BROKER), PATH, Some(IFACE), "NotifyActionsChanged", &()).await.unwrap();
+        self.conn
+            .call_method(Some(BROKER), PATH, Some(IFACE), "NotifyActionsChanged", &())
+            .await
+            .unwrap();
     }
 
     pub async fn set_actions(&self, actions: &str) {

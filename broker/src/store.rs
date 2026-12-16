@@ -19,22 +19,38 @@ pub struct StoredConnection {
 
 impl StoredConnection {
     pub fn client(&self) -> ClientKey {
-        ClientKey { app_id: self.client_app_id.clone(), sandboxed: self.client_sandboxed }
+        ClientKey {
+            app_id: self.client_app_id.clone(),
+            sandboxed: self.client_sandboxed,
+        }
     }
 
     fn is(&self, client: &ClientKey, provider: &str) -> bool {
-        self.client_app_id == client.app_id && self.client_sandboxed == client.sandboxed && self.provider_app_id == provider
+        self.client_app_id == client.app_id
+            && self.client_sandboxed == client.sandboxed
+            && self.provider_app_id == provider
     }
 
     pub fn visible<'a>(&self, current: &'a [Action]) -> Vec<&'a Action> {
         current
             .iter()
-            .filter(|a| self.actions.get(&a.name).is_some_and(|&approved| a.level >= approved))
+            .filter(|a| {
+                self.actions
+                    .get(&a.name)
+                    .is_some_and(|&approved| a.level >= approved)
+            })
             .collect()
     }
 
     pub fn pending<'a>(&self, current: &'a [Action]) -> Vec<&'a Action> {
-        current.iter().filter(|a| self.actions.get(&a.name).is_none_or(|&approved| a.level < approved)).collect()
+        current
+            .iter()
+            .filter(|a| {
+                self.actions
+                    .get(&a.name)
+                    .is_none_or(|&approved| a.level < approved)
+            })
+            .collect()
     }
 
     pub fn approve(&mut self, shown: &[Action]) {
@@ -63,7 +79,10 @@ impl Store {
             Ok(bytes) => match serde_json::from_slice::<FileFormat>(&bytes) {
                 Ok(f) => f.connections,
                 Err(e) => {
-                    eprintln!("verbs-broker: {} is unreadable ({e}); moving it aside", path.display());
+                    eprintln!(
+                        "verbs-broker: {} is unreadable ({e}); moving it aside",
+                        path.display()
+                    );
                     let _ = std::fs::rename(&path, path.with_extension("json.bad"));
                     Vec::new()
                 }
@@ -77,10 +96,21 @@ impl Store {
         use std::io::Write;
         use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
         let dir = self.path.parent().unwrap();
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
         let tmp = self.path.with_extension("json.tmp");
-        let body = serde_json::to_vec_pretty(&FileFormat { version: 1, connections: self.connections.clone() })?;
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+        let body = serde_json::to_vec_pretty(&FileFormat {
+            version: 1,
+            connections: self.connections.clone(),
+        })?;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
         f.write_all(&body)?;
         f.sync_all()?;
         std::fs::rename(&tmp, &self.path)
@@ -115,7 +145,11 @@ mod tests {
     fn actions(levels: &[(&str, &str)]) -> Vec<Action> {
         let defs: Vec<String> = levels
             .iter()
-            .map(|(n, l)| format!(r#"{{"name":"{n}","inputSchema":{{"type":"object"}},"confirmation":"{l}"}}"#))
+            .map(|(n, l)| {
+                format!(
+                    r#"{{"name":"{n}","inputSchema":{{"type":"object"}},"confirmation":"{l}"}}"#
+                )
+            })
             .collect();
         parse_action_list(&format!("[{}]", defs.join(",")))
     }
@@ -167,8 +201,26 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut s = Store::load(d.path());
         s.connections.push(approved(&[]));
-        assert!(s.get(&ClientKey { app_id: "c.c".into(), sandboxed: false }, "p.p").is_some());
-        assert!(s.get(&ClientKey { app_id: "c.c".into(), sandboxed: true }, "p.p").is_none());
+        assert!(
+            s.get(
+                &ClientKey {
+                    app_id: "c.c".into(),
+                    sandboxed: false
+                },
+                "p.p"
+            )
+            .is_some()
+        );
+        assert!(
+            s.get(
+                &ClientKey {
+                    app_id: "c.c".into(),
+                    sandboxed: true
+                },
+                "p.p"
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -181,7 +233,10 @@ mod tests {
         s.save().unwrap();
         assert_eq!(Store::load(&dir).connections, s.connections);
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!((mode(&dir), mode(&dir.join("connections.json"))), (0o700, 0o600));
+        assert_eq!(
+            (mode(&dir), mode(&dir.join("connections.json"))),
+            (0o700, 0o600)
+        );
     }
 
     #[test]

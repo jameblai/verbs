@@ -50,8 +50,14 @@ impl Client {
             .path(PATH)
             .unwrap()
             .build();
-        let signals = MessageStream::for_match_rule(rule, &conn, Some(256)).await.unwrap();
-        Client { conn, signals, unclaimed_signals: Default::default() }
+        let signals = MessageStream::for_match_rule(rule, &conn, Some(256))
+            .await
+            .unwrap();
+        Client {
+            conn,
+            signals,
+            unclaimed_signals: Default::default(),
+        }
     }
 
     pub async fn named(app_id: &str) -> Client {
@@ -64,7 +70,9 @@ impl Client {
     where
         B: serde::Serialize + zbus::zvariant::DynamicType,
     {
-        self.conn.call_method(Some(BROKER), PATH, Some(IFACE), method, body).await
+        self.conn
+            .call_method(Some(BROKER), PATH, Some(IFACE), method, body)
+            .await
     }
 
     pub async fn leave_bus(self) {
@@ -76,15 +84,28 @@ impl Client {
     }
 
     pub async fn list_apps(&self) -> zbus::Result<Vec<(String, Dict)>> {
-        let m = self.call("ListApps", &(HashMap::<&str, Value>::new(),)).await?;
+        let m = self
+            .call("ListApps", &(HashMap::<&str, Value>::new(),))
+            .await?;
         m.body().deserialize::<Vec<(String, Dict)>>()
     }
 
     pub async fn app(&self, app_id: &str) -> Dict {
-        self.list_apps().await.unwrap().into_iter().find(|(id, _)| id == app_id).map(|(_, d)| d).expect("listed")
+        self.list_apps()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|(id, _)| id == app_id)
+            .map(|(_, d)| d)
+            .expect("listed")
     }
 
-    pub async fn request_connection(&self, id: &str, app_id: &str, reason: Option<&str>) -> zbus::Result<()> {
+    pub async fn request_connection(
+        &self,
+        id: &str,
+        app_id: &str,
+        reason: Option<&str>,
+    ) -> zbus::Result<()> {
         let mut o: HashMap<&str, Value> = HashMap::new();
         if let Some(r) = reason {
             o.insert("reason", Value::from(r));
@@ -92,8 +113,15 @@ impl Client {
         self.request_connection_opts(id, app_id, o).await
     }
 
-    pub async fn request_connection_opts(&self, id: &str, app_id: &str, o: HashMap<&str, Value<'_>>) -> zbus::Result<()> {
-        self.call("RequestConnection", &(id, app_id, o)).await.map(|_| ())
+    pub async fn request_connection_opts(
+        &self,
+        id: &str,
+        app_id: &str,
+        o: HashMap<&str, Value<'_>>,
+    ) -> zbus::Result<()> {
+        self.call("RequestConnection", &(id, app_id, o))
+            .await
+            .map(|_| ())
     }
 
     pub async fn disconnect(&self, app_id: &str) -> zbus::Result<()> {
@@ -101,12 +129,21 @@ impl Client {
     }
 
     pub async fn list_actions(&self, app_id: &str) -> zbus::Result<String> {
-        let m = self.call("ListActions", &(app_id, HashMap::<&str, Value>::new())).await?;
+        let m = self
+            .call("ListActions", &(app_id, HashMap::<&str, Value>::new()))
+            .await?;
         m.body().deserialize::<String>()
     }
 
-    pub async fn invoke(&self, id: &str, app_id: &str, action: &str, args: &str) -> zbus::Result<()> {
-        self.invoke_opts(id, app_id, action, args, HashMap::new()).await
+    pub async fn invoke(
+        &self,
+        id: &str,
+        app_id: &str,
+        action: &str,
+        args: &str,
+    ) -> zbus::Result<()> {
+        self.invoke_opts(id, app_id, action, args, HashMap::new())
+            .await
     }
 
     pub async fn invoke_opts(
@@ -117,7 +154,9 @@ impl Client {
         args: &str,
         o: HashMap<&str, Value<'_>>,
     ) -> zbus::Result<()> {
-        self.call("Invoke", &(id, app_id, action, args, o)).await.map(|_| ())
+        self.call("Invoke", &(id, app_id, action, args, o))
+            .await
+            .map(|_| ())
     }
 
     pub async fn cancel(&self, id: &str) -> zbus::Result<()> {
@@ -126,10 +165,19 @@ impl Client {
 
     pub async fn next_matching(&mut self, what: &str, pred: impl Fn(&Message) -> bool) -> Message {
         let me = self.conn.unique_name().unwrap().to_string();
-        let owner = fdo::DBusProxy::new(&self.conn).await.unwrap().get_name_owner(BROKER.try_into().unwrap()).await.ok();
+        let owner = fdo::DBusProxy::new(&self.conn)
+            .await
+            .unwrap()
+            .get_name_owner(BROKER.try_into().unwrap())
+            .await
+            .ok();
         let check = |m: &Message| {
             let h = m.header();
-            assert_eq!(h.destination().map(|d| d.to_string()), Some(me.clone()), "signals are unicast");
+            assert_eq!(
+                h.destination().map(|d| d.to_string()),
+                Some(me.clone()),
+                "signals are unicast"
+            );
             if let Some(o) = &owner {
                 assert_eq!(h.sender().map(|s| s.to_string()), Some(o.to_string()));
             }
@@ -156,7 +204,10 @@ impl Client {
 
     pub async fn next_signal(&mut self, member: &str) -> Message {
         let member = member.to_string();
-        self.next_matching(&member.clone(), move |m| m.header().member().map(|x| x.as_str()) == Some(member.as_str())).await
+        self.next_matching(&member.clone(), move |m| {
+            m.header().member().map(|x| x.as_str()) == Some(member.as_str())
+        })
+        .await
     }
 
     pub async fn finished(&mut self, id: &str) -> (u32, Dict) {
@@ -164,7 +215,9 @@ impl Client {
         let m = self
             .next_matching(&format!("Finished({id})"), |m| {
                 m.header().member().map(|x| x.as_str()) == Some("Finished")
-                    && m.body().deserialize::<(String, u32, Dict)>().is_ok_and(|b| b.0 == id)
+                    && m.body()
+                        .deserialize::<(String, u32, Dict)>()
+                        .is_ok_and(|b| b.0 == id)
             })
             .await;
         let (_, status, results): (String, u32, Dict) = m.body().deserialize().unwrap();
@@ -191,13 +244,18 @@ impl Client {
     }
 
     pub async fn got_signal(&mut self, member: &str, wait: Duration) -> bool {
-        self.got_matching(wait, |m| m.header().member().map(|x| x.as_str()) == Some(member)).await
+        self.got_matching(wait, |m| {
+            m.header().member().map(|x| x.as_str()) == Some(member)
+        })
+        .await
     }
 
     pub async fn got_finished(&mut self, id: &str, wait: Duration) -> bool {
         self.got_matching(wait, |m| {
             m.header().member().map(|x| x.as_str()) == Some("Finished")
-                && m.body().deserialize::<(String, u32, Dict)>().is_ok_and(|b| b.0 == id)
+                && m.body()
+                    .deserialize::<(String, u32, Dict)>()
+                    .is_ok_and(|b| b.0 == id)
         })
         .await
     }

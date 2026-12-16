@@ -14,7 +14,9 @@ pub struct Paths {
 
 impl Paths {
     pub fn from_env() -> Paths {
-        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| "/".into());
         let data_home = env_abs("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
         let data_dirs: Vec<PathBuf> = std::env::var("XDG_DATA_DIRS")
             .ok()
@@ -29,7 +31,12 @@ impl Paths {
         let config = env_abs("FLATPAK_CONFIG_DIR").unwrap_or_else(|| "/etc/flatpak".into());
         let mut flatpak_installations = vec![system, user];
         flatpak_installations.extend(extra_installations(&config.join("installations.d")));
-        Paths { data_home, data_dirs, flatpak_installations, proc_root: "/proc".into() }
+        Paths {
+            data_home,
+            data_dirs,
+            flatpak_installations,
+            proc_root: "/proc".into(),
+        }
     }
 
     fn application_dirs(&self) -> Vec<PathBuf> {
@@ -43,16 +50,22 @@ impl Paths {
         if app_id.is_empty() || app_id.contains('/') || app_id.starts_with('.') {
             return false;
         }
-        self.flatpak_installations.iter().any(|i| i.join("app").join(app_id).is_dir())
+        self.flatpak_installations
+            .iter()
+            .any(|i| i.join("app").join(app_id).is_dir())
     }
 }
 
 fn env_abs(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute())
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
 }
 
 fn extra_installations(dir: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut files: Vec<PathBuf> = rd
         .flatten()
         .map(|e| e.path())
@@ -96,7 +109,8 @@ pub fn is_valid_bus_name(name: &str) -> bool {
         && elements.iter().all(|e| {
             !e.is_empty()
                 && !e.as_bytes()[0].is_ascii_digit()
-                && e.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                && e.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
         })
 }
 
@@ -114,7 +128,10 @@ pub struct DesktopEntry {
 
 impl DesktopEntry {
     pub fn is_provider(&self) -> bool {
-        self.implements.iter().any(|i| i == "nz.blair.VerbsProvider1") && is_valid_bus_name(&self.id)
+        self.implements
+            .iter()
+            .any(|i| i == "nz.blair.VerbsProvider1")
+            && is_valid_bus_name(&self.id)
     }
 }
 
@@ -133,12 +150,17 @@ impl DesktopIndex {
             if !ids_seen_in_earlier_dirs.insert(id.clone()) {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(path) else { continue };
+            let Ok(text) = std::fs::read_to_string(path) else {
+                continue;
+            };
             if let Some(entry) = parse_desktop_entry(id, &text) {
                 entries.insert(id.clone(), entry);
             }
         }
-        DesktopIndex { entries, fingerprint: fingerprint(files) }
+        DesktopIndex {
+            entries,
+            fingerprint: fingerprint(files),
+        }
     }
 
     pub fn is_stale(&self, paths: &Paths) -> bool {
@@ -160,7 +182,10 @@ impl DesktopIndex {
     }
 
     pub fn display_name(&self, app_id: &str) -> String {
-        self.entries.get(app_id).and_then(|e| e.name.clone()).unwrap_or_else(|| app_id.to_string())
+        self.entries
+            .get(app_id)
+            .and_then(|e| e.name.clone())
+            .unwrap_or_else(|| app_id.to_string())
     }
 }
 
@@ -189,14 +214,18 @@ fn collect_desktop_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf
     if depth > MAX_APPLICATIONS_DIR_DEPTH {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         let path = e.path();
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() || (ft.is_symlink() && path.is_dir()) {
             collect_desktop_files(root, &path, out, depth + 1);
         } else if path.extension().is_some_and(|x| x == "desktop") {
-            let Ok(rel) = path.strip_prefix(root) else { continue };
+            let Ok(rel) = path.strip_prefix(root) else {
+                continue;
+            };
             let Some(rel) = rel.to_str() else { continue };
             let id = rel.trim_end_matches(".desktop").replace('/', "-");
             out.push((id, path));
@@ -209,7 +238,13 @@ fn locale_keys() -> Vec<String> {
         .iter()
         .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
         .unwrap_or_default();
-    let base = raw.split('.').next().unwrap_or("").split('@').next().unwrap_or("");
+    let base = raw
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .split('@')
+        .next()
+        .unwrap_or("");
     let mut keys = Vec::new();
     if !base.is_empty() && base != "C" && base != "POSIX" {
         keys.push(base.to_string());
@@ -222,7 +257,10 @@ fn locale_keys() -> Vec<String> {
 
 fn parse_desktop_entry(id: &str, text: &str) -> Option<DesktopEntry> {
     let mut kv: HashMap<String, String> = HashMap::new();
-    for (_, k, v) in keyfile_entries(text).into_iter().filter(|&(group, _, _)| group == "[Desktop Entry]") {
+    for (_, k, v) in keyfile_entries(text)
+        .into_iter()
+        .filter(|&(group, _, _)| group == "[Desktop Entry]")
+    {
         kv.entry(k.to_string()).or_insert_with(|| unescape_value(v));
     }
     if kv.is_empty() || kv.get("Hidden").is_some_and(|v| v == "true") {
@@ -234,7 +272,13 @@ fn parse_desktop_entry(id: &str, text: &str) -> Option<DesktopEntry> {
         .or_else(|| kv.get("Name").cloned());
     let implements = kv
         .get("Implements")
-        .map(|v| v.split(';').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect())
+        .map(|v| {
+            v.split(';')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        })
         .unwrap_or_default();
     Some(DesktopEntry {
         id: id.to_string(),

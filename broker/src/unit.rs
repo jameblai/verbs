@@ -13,8 +13,11 @@ static SERVICE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub fn app_id_from_unit(unit: &str) -> String {
-    let caps = SCOPE_OR_SLICE.captures(unit).or_else(|| SERVICE.captures(unit));
-    caps.and_then(|c| cunescape_relax(&c[1])).unwrap_or_default()
+    let caps = SCOPE_OR_SLICE
+        .captures(unit)
+        .or_else(|| SERVICE.captures(unit));
+    caps.and_then(|c| cunescape_relax(&c[1]))
+        .unwrap_or_default()
 }
 
 /// systemd's `cunescape(..., UNESCAPE_RELAX, ...)`: C escapes are decoded,
@@ -53,9 +56,9 @@ fn cunescape_relax(s: &str) -> Option<String> {
         let digit = |c: u8, radix: u32| (c as char).to_digit(radix);
         let numeric = match (e, b.get(i + 2), b.get(i + 3)) {
             (b'x', Some(&h), Some(&l)) => digit(h, 16).zip(digit(l, 16)).map(|(h, l)| h * 16 + l),
-            (b'0'..=b'3', Some(&m), Some(&l)) => {
-                digit(m, 8).zip(digit(l, 8)).map(|(m, l)| u32::from(e - b'0') * 64 + m * 8 + l)
-            }
+            (b'0'..=b'3', Some(&m), Some(&l)) => digit(m, 8)
+                .zip(digit(l, 8))
+                .map(|(m, l)| u32::from(e - b'0') * 64 + m * 8 + l),
             _ => None,
         };
         if let Some(v) = numeric {
@@ -79,13 +82,30 @@ pub fn user_unit_from_cgroup(cgroup_file: &str) -> Option<String> {
     let path = cgroup_file
         .lines()
         .find_map(|l| l.strip_prefix("0::"))
-        .or_else(|| cgroup_file.lines().find_map(|l| l.split_once(":name=systemd:").map(|(_, p)| p)))?;
+        .or_else(|| {
+            cgroup_file
+                .lines()
+                .find_map(|l| l.split_once(":name=systemd:").map(|(_, p)| p))
+        })?;
     let mut parts = path.split('/').filter(|p| !p.is_empty());
-    parts.by_ref().find(|p| p.starts_with("user@") && p.ends_with(".service"))?;
+    parts
+        .by_ref()
+        .find(|p| p.starts_with("user@") && p.ends_with(".service"))?;
     let unit = parts.find(|p| !p.ends_with(".slice"))?;
-    let valid = [".service", ".scope", ".socket", ".target", ".timer", ".path", ".mount", ".swap", ".device", ".automount"]
-        .iter()
-        .any(|s| unit.ends_with(s));
+    let valid = [
+        ".service",
+        ".scope",
+        ".socket",
+        ".target",
+        ".timer",
+        ".path",
+        ".mount",
+        ".swap",
+        ".device",
+        ".automount",
+    ]
+    .iter()
+    .any(|s| unit.ends_with(s));
     valid.then(|| unit.to_string())
 }
 
@@ -96,11 +116,17 @@ mod tests {
     #[test]
     fn cgroup_user_unit() {
         let f = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-org.gnome.TextEditor-12.scope\n";
-        assert_eq!(user_unit_from_cgroup(f).as_deref(), Some("app-gnome-org.gnome.TextEditor-12.scope"));
+        assert_eq!(
+            user_unit_from_cgroup(f).as_deref(),
+            Some("app-gnome-org.gnome.TextEditor-12.scope")
+        );
         let f = "0::/user.slice/user-1000.slice/session-2.scope\n";
         assert_eq!(user_unit_from_cgroup(f), None);
         let f = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-org.kde.konsole@x.service/tab-1.scope\n";
-        assert_eq!(user_unit_from_cgroup(f).as_deref(), Some("app-org.kde.konsole@x.service"));
+        assert_eq!(
+            user_unit_from_cgroup(f).as_deref(),
+            Some("app-org.kde.konsole@x.service")
+        );
     }
 
     #[test]

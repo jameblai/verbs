@@ -1,10 +1,10 @@
 mod common;
 
 use common::*;
+use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::time::Duration;
 use verbs_broker::prompt::Answer;
-use futures_util::StreamExt;
 use zbus::zvariant::Value;
 use zbus::{Message, MessageStream};
 
@@ -16,8 +16,14 @@ async fn request_id_of_an_open_request_is_rejected_for_both_kinds_of_request() {
     let (env, p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     c.invoke("same", MAIL, "slow", "{}").await.unwrap();
-    assert_eq!(err_name(&c.invoke("same", MAIL, "search", "{}").await.unwrap_err()), INVALID_ARGS);
-    assert_eq!(err_name(&c.request_connection("same", MAIL, None).await.unwrap_err()), INVALID_ARGS);
+    assert_eq!(
+        err_name(&c.invoke("same", MAIL, "search", "{}").await.unwrap_err()),
+        INVALID_ARGS
+    );
+    assert_eq!(
+        err_name(&c.request_connection("same", MAIL, None).await.unwrap_err()),
+        INVALID_ARGS
+    );
     assert_eq!(p.calls().len(), 1);
 }
 
@@ -43,23 +49,46 @@ async fn cancelled_request_id_stays_in_use_until_its_finished_is_sent() {
     let (env, _p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     let mut incoming = MessageStream::from(&c.conn);
-    let call = |method: &'static str| Message::method_call(PATH, method).unwrap().destination(BROKER).unwrap().interface(IFACE).unwrap();
+    let call = |method: &'static str| {
+        Message::method_call(PATH, method)
+            .unwrap()
+            .destination(BROKER)
+            .unwrap()
+            .interface(IFACE)
+            .unwrap()
+    };
     for n in 0..20 {
         let id = format!("r{n}");
         c.invoke(&id, MAIL, "slow", "{}").await.unwrap();
-        let reuse = call("Invoke").build(&(id.as_str(), MAIL, "search", "{}", HashMap::<&str, Value>::new())).unwrap();
-        c.conn.send(&call("Cancel").build(&(id.as_str(),)).unwrap()).await.unwrap();
+        let reuse = call("Invoke")
+            .build(&(
+                id.as_str(),
+                MAIL,
+                "search",
+                "{}",
+                HashMap::<&str, Value>::new(),
+            ))
+            .unwrap();
+        c.conn
+            .send(&call("Cancel").build(&(id.as_str(),)).unwrap())
+            .await
+            .unwrap();
         c.conn.send(&reuse).await.unwrap();
         let mut finished_sent = false;
         loop {
             let m = incoming.next().await.unwrap().unwrap();
             let h = m.header();
-            if h.member().is_some_and(|x| x == "Finished") && m.body().deserialize::<(String, u32, Dict)>().unwrap().0 == id {
+            if h.member().is_some_and(|x| x == "Finished")
+                && m.body().deserialize::<(String, u32, Dict)>().unwrap().0 == id
+            {
                 finished_sent = true;
             } else if h.reply_serial() == Some(reuse.primary_header().serial_num()) {
                 match h.error_name() {
                     Some(e) => assert_eq!(e.as_str(), INVALID_ARGS),
-                    None => assert!(finished_sent, "{id} was reused before its Finished was sent"),
+                    None => assert!(
+                        finished_sent,
+                        "{id} was reused before its Finished was sent"
+                    ),
                 }
                 break;
             }
@@ -74,7 +103,10 @@ async fn request_ids_belong_to_each_d_bus_connection() {
     let c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
     c.invoke("same", MAIL, "slow", "{}").await.unwrap();
-    same_client.invoke("same", MAIL, "search", "{}").await.unwrap();
+    same_client
+        .invoke("same", MAIL, "search", "{}")
+        .await
+        .unwrap();
     assert_eq!(same_client.finished("same").await.0, 0);
 }
 
@@ -85,9 +117,19 @@ async fn finished_is_sent_after_the_method_reply() {
     let mut c = Client::named(ASSISTANT).await;
     for n in 0..20 {
         let id = format!("r{n}");
-        let reply = c.call("RequestConnection", &(id.as_str(), "org.example.Nope", Dict::new())).await.unwrap();
+        let reply = c
+            .call(
+                "RequestConnection",
+                &(id.as_str(), "org.example.Nope", Dict::new()),
+            )
+            .await
+            .unwrap();
         let finished = c
-            .next_matching("Finished", |m| m.body().deserialize::<(String, u32, Dict)>().is_ok_and(|b| b.0 == id))
+            .next_matching("Finished", |m| {
+                m.body()
+                    .deserialize::<(String, u32, Dict)>()
+                    .is_ok_and(|b| b.0 == id)
+            })
             .await;
         assert!(finished.primary_header().serial_num() > reply.primary_header().serial_num());
     }
@@ -143,12 +185,21 @@ async fn cancel_closes_a_shown_call_prompt_and_drops_a_queued_call() {
     for id in ["shown", "queued", "next"] {
         c.invoke(id, MAIL, "send", "{}").await.unwrap();
     }
-    wait_for("prompt shown", || async { env.prompter.open_prompts() == 1 }).await;
+    wait_for("prompt shown", || async {
+        env.prompter.open_prompts() == 1
+    })
+    .await;
     for id in ["queued", "shown"] {
         c.cancel(id).await.unwrap();
-        assert_eq!(reason(&c.finished(id).await.1).as_deref(), Some("cancelled"));
+        assert_eq!(
+            reason(&c.finished(id).await.1).as_deref(),
+            Some("cancelled")
+        );
     }
-    wait_for("next prompt shown", || async { env.prompter.call_prompts().len() == 2 }).await;
+    wait_for("next prompt shown", || async {
+        env.prompter.call_prompts().len() == 2
+    })
+    .await;
     env.prompter.release();
     assert_eq!(c.finished("next").await.0, 0);
     assert_eq!(p.calls().len(), 1);
@@ -161,9 +212,15 @@ async fn cancel_closes_a_connection_prompt() {
     env.prompter.hold();
     let mut c = Client::named(ASSISTANT).await;
     c.request_connection("r", MAIL, None).await.unwrap();
-    wait_for("prompt shown", || async { env.prompter.open_prompts() == 1 }).await;
+    wait_for("prompt shown", || async {
+        env.prompter.open_prompts() == 1
+    })
+    .await;
     c.cancel("r").await.unwrap();
-    assert_eq!(reason(&c.finished("r").await.1).as_deref(), Some("cancelled"));
+    assert_eq!(
+        reason(&c.finished("r").await.1).as_deref(),
+        Some("cancelled")
+    );
     assert_eq!(env.prompter.open_prompts(), 0);
     assert_eq!(dict_bool(&c.app(MAIL).await, "connected"), Some(false));
 }
@@ -208,7 +265,12 @@ async fn connection_changed_goes_to_every_connection_of_the_client_only() {
     c.disconnect(MAIL).await.unwrap();
     for conn in [&mut c, &mut same_client] {
         for expected in [true, false] {
-            let (app, connected): (String, bool) = conn.next_signal("ConnectionChanged").await.body().deserialize().unwrap();
+            let (app, connected): (String, bool) = conn
+                .next_signal("ConnectionChanged")
+                .await
+                .body()
+                .deserialize()
+                .unwrap();
             assert_eq!((app.as_str(), connected), (MAIL, expected));
         }
     }
@@ -223,9 +285,15 @@ async fn actions_changed_goes_to_every_connection_of_connected_clients_only() {
     let mut c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
     let mut unconnected = Client::named("org.example.Other").await;
-    p.set_actions(&MAIL_ACTIONS.replace("Sends it.", "Sends it now.")).await;
+    p.set_actions(&MAIL_ACTIONS.replace("Sends it.", "Sends it now."))
+        .await;
     for conn in [&mut c, &mut same_client] {
-        let (app,): (String,) = conn.next_signal("ActionsChanged").await.body().deserialize().unwrap();
+        let (app,): (String,) = conn
+            .next_signal("ActionsChanged")
+            .await
+            .body()
+            .deserialize()
+            .unwrap();
         assert_eq!(app, MAIL);
     }
     assert!(!unconnected.got_signal("ActionsChanged", QUIET).await);
@@ -255,11 +323,23 @@ async fn client_leaving_the_bus_closes_its_prompts_and_frees_its_turn() {
     for id in ["shown", "queued"] {
         c.invoke(id, MAIL, "send", "{}").await.unwrap();
     }
-    wait_for("prompt shown", || async { env.prompter.open_prompts() == 1 }).await;
+    wait_for("prompt shown", || async {
+        env.prompter.open_prompts() == 1
+    })
+    .await;
     c.leave_bus().await;
-    wait_for("prompt closed", || async { env.prompter.open_prompts() == 0 }).await;
-    same_client.invoke("after", MAIL, "send", "{}").await.unwrap();
-    wait_for("next prompt shown", || async { env.prompter.open_prompts() == 1 }).await;
+    wait_for("prompt closed", || async {
+        env.prompter.open_prompts() == 0
+    })
+    .await;
+    same_client
+        .invoke("after", MAIL, "send", "{}")
+        .await
+        .unwrap();
+    wait_for("next prompt shown", || async {
+        env.prompter.open_prompts() == 1
+    })
+    .await;
     env.prompter.release();
     assert_eq!(same_client.finished("after").await.0, 0);
     assert_eq!(env.prompter.call_prompts().len(), 2);
@@ -274,11 +354,20 @@ async fn client_leaving_the_bus_closes_its_connection_prompt_and_frees_the_slot(
     let mut same_client = Client::named(ASSISTANT).await;
     env.prompter.hold();
     c.request_connection("r", MAIL, None).await.unwrap();
-    wait_for("prompt shown", || async { env.prompter.open_prompts() == 1 }).await;
+    wait_for("prompt shown", || async {
+        env.prompter.open_prompts() == 1
+    })
+    .await;
     c.leave_bus().await;
-    wait_for("prompt closed", || async { env.prompter.open_prompts() == 0 }).await;
+    wait_for("prompt closed", || async {
+        env.prompter.open_prompts() == 0
+    })
+    .await;
     env.prompter.release();
-    same_client.request_connection("r", MAIL, None).await.unwrap();
+    same_client
+        .request_connection("r", MAIL, None)
+        .await
+        .unwrap();
     assert_eq!(same_client.finished("r").await.0, 0);
 }
 
@@ -305,8 +394,12 @@ async fn unknown_options_are_ignored() {
     let unknown = || HashMap::from([("x-future", Value::from(7u32))]);
     c.call("ListApps", &(unknown(),)).await.unwrap();
     c.call("ListActions", &(MAIL, unknown())).await.unwrap();
-    c.request_connection_opts("connect", MAIL, unknown()).await.unwrap();
+    c.request_connection_opts("connect", MAIL, unknown())
+        .await
+        .unwrap();
     assert_eq!(c.finished("connect").await.0, 0);
-    c.invoke_opts("invoke", MAIL, "search", "{}", unknown()).await.unwrap();
+    c.invoke_opts("invoke", MAIL, "search", "{}", unknown())
+        .await
+        .unwrap();
     assert_eq!(c.finished("invoke").await.0, 0);
 }

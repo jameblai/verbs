@@ -28,7 +28,9 @@ impl Interface for ExportedVerbs {
         header: Option<&Header<'_>>,
         emitter: &SignalEmitter<'_>,
     ) -> Option<fdo::Result<OwnedValue>> {
-        self.0.get(property_name, server, connection, header, emitter).await
+        self.0
+            .get(property_name, server, connection, header, emitter)
+            .await
     }
 
     async fn get_all(
@@ -50,7 +52,8 @@ impl Interface for ExportedVerbs {
         header: Option<&'call Header<'_>>,
         emitter: &'call SignalEmitter<'_>,
     ) -> DispatchResult2<'call> {
-        self.0.set(property_name, value, server, connection, header, emitter)
+        self.0
+            .set(property_name, value, server, connection, header, emitter)
     }
 
     async fn set_mut(
@@ -62,7 +65,9 @@ impl Interface for ExportedVerbs {
         header: Option<&Header<'_>>,
         emitter: &SignalEmitter<'_>,
     ) -> Option<fdo::Result<()>> {
-        self.0.set_mut(property_name, value, server, connection, header, emitter).await
+        self.0
+            .set_mut(property_name, value, server, connection, header, emitter)
+            .await
     }
 
     fn call<'call>(

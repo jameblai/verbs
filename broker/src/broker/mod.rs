@@ -49,16 +49,28 @@ struct Outcome {
 
 impl Outcome {
     fn success(key: &'static str, v: String) -> Outcome {
-        Outcome { status: 0, results: vec![(key, v)] }
+        Outcome {
+            status: 0,
+            results: vec![(key, v)],
+        }
     }
     fn denied() -> Outcome {
-        Outcome { status: 1, results: vec![] }
+        Outcome {
+            status: 1,
+            results: vec![],
+        }
     }
     fn other(reason: &str) -> Outcome {
-        Outcome { status: 2, results: vec![("reason", reason.to_string())] }
+        Outcome {
+            status: 2,
+            results: vec![("reason", reason.to_string())],
+        }
     }
     fn failed(msg: &str) -> Outcome {
-        Outcome { status: 2, results: vec![("reason", "failed".into()), ("error_message", msg.into())] }
+        Outcome {
+            status: 2,
+            results: vec![("reason", "failed".into()), ("error_message", msg.into())],
+        }
     }
 }
 
@@ -72,8 +84,14 @@ struct Peer {
 impl Peer {
     fn client(&self) -> ClientKey {
         match &self.set_name {
-            Some(n) => ClientKey { app_id: n.clone(), sandboxed: false },
-            None => ClientKey { app_id: self.identity.app_id.clone(), sandboxed: self.identity.sandboxed() },
+            Some(n) => ClientKey {
+                app_id: n.clone(),
+                sandboxed: false,
+            },
+            None => ClientKey {
+                app_id: self.identity.app_id.clone(),
+                sandboxed: self.identity.sandboxed(),
+            },
         }
     }
 }
@@ -164,9 +182,18 @@ impl Broker {
             provider_owner_change_lock: tokio::sync::Mutex::new(()),
             cfg,
         });
-        conn.object_server().at(OBJECT_PATH, ExportedVerbs(VerbsInterface { inner: inner.clone() })).await?;
+        conn.object_server()
+            .at(
+                OBJECT_PATH,
+                ExportedVerbs(VerbsInterface {
+                    inner: inner.clone(),
+                }),
+            )
+            .await?;
         inner.spawn_name_owner_watcher(owner_changes);
-        let reply = conn.request_name_with_flags(BUS_NAME, fdo::RequestNameFlags::DoNotQueue.into()).await?;
+        let reply = conn
+            .request_name_with_flags(BUS_NAME, fdo::RequestNameFlags::DoNotQueue.into())
+            .await?;
         if reply != fdo::RequestNameReply::PrimaryOwner {
             inner.shutdown.cancel();
             return Err(zbus::Error::NameTaken);
@@ -180,7 +207,12 @@ impl Broker {
     pub async fn shutdown(&self) {
         self.inner.shutdown.cancel();
         let _ = self.inner.conn.release_name(BUS_NAME).await;
-        let _ = self.inner.conn.object_server().remove::<ExportedVerbs, _>(OBJECT_PATH).await;
+        let _ = self
+            .inner
+            .conn
+            .object_server()
+            .remove::<ExportedVerbs, _>(OBJECT_PATH)
+            .await;
     }
 }
 
@@ -190,8 +222,12 @@ fn access_denied(msg: &str) -> fdo::Error {
 
 impl Inner {
     async fn identify(&self, unique: &str) -> Identity {
-        let Ok(name) = BusName::try_from(unique) else { return Identity::unknown() };
-        let Ok(creds) = self.dbus.get_connection_credentials(name).await else { return Identity::unknown() };
+        let Ok(name) = BusName::try_from(unique) else {
+            return Identity::unknown();
+        };
+        let Ok(creds) = self.dbus.get_connection_credentials(name).await else {
+            return Identity::unknown();
+        };
         let index = self.state.lock().unwrap().index.clone();
         if let Some(fd) = creds.process_fd() {
             use std::os::fd::AsRawFd;
@@ -208,39 +244,62 @@ impl Inner {
             return;
         }
         let identity = self.identify(sender).await;
-        self.state.lock().unwrap().peers.entry(sender.to_string()).or_insert(Peer {
-            identity,
-            set_name: None,
-            set_name_allowed: true,
-            requests: HashMap::new(),
-        });
+        self.state
+            .lock()
+            .unwrap()
+            .peers
+            .entry(sender.to_string())
+            .or_insert(Peer {
+                identity,
+                set_name: None,
+                set_name_allowed: true,
+                requests: HashMap::new(),
+            });
     }
 
     async fn caller_with_app_id(&self, sender: &str) -> fdo::Result<ClientKey> {
         self.ensure_peer(sender).await;
         let mut st = self.state.lock().unwrap();
-        let peer = st.peers.get_mut(sender).ok_or_else(|| access_denied("unknown caller"))?;
+        let peer = st
+            .peers
+            .get_mut(sender)
+            .ok_or_else(|| access_denied("unknown caller"))?;
         peer.set_name_allowed = false;
         let key = peer.client();
         if key.app_id.is_empty() {
-            return Err(access_denied("the caller has no app ID; unsandboxed callers can use SetName"));
+            return Err(access_denied(
+                "the caller has no app ID; unsandboxed callers can use SetName",
+            ));
         }
         Ok(key)
     }
 
     fn peers_of(st: &State, key: &ClientKey) -> Vec<String> {
-        st.peers.iter().filter(|(_, p)| &p.client() == key).map(|(u, _)| u.clone()).collect()
+        st.peers
+            .iter()
+            .filter(|(_, p)| &p.client() == key)
+            .map(|(u, _)| u.clone())
+            .collect()
     }
 
     fn emitter_to(&self, dest: &str) -> Option<SignalEmitter<'static>> {
         let dest = BusName::try_from(dest.to_string()).ok()?;
-        Some(SignalEmitter::new(&self.conn, OBJECT_PATH).ok()?.set_destination(dest))
+        Some(
+            SignalEmitter::new(&self.conn, OBJECT_PATH)
+                .ok()?
+                .set_destination(dest),
+        )
     }
 
     async fn emit_finished(&self, dest: &str, request_id: &str, outcome: &Outcome) {
-        let Some(e) = self.emitter_to(dest) else { return };
-        let results: HashMap<&str, zbus::zvariant::Value<'_>> =
-            outcome.results.iter().map(|(k, v)| (*k, v.as_str().into())).collect();
+        let Some(e) = self.emitter_to(dest) else {
+            return;
+        };
+        let results: HashMap<&str, zbus::zvariant::Value<'_>> = outcome
+            .results
+            .iter()
+            .map(|(k, v)| (*k, v.as_str().into()))
+            .collect();
         let _ = VerbsInterface::finished(&e, request_id, outcome.status, results).await;
     }
 
@@ -260,7 +319,11 @@ impl Inner {
         let still_open = {
             let mut st = self.state.lock().unwrap();
             match st.peers.get_mut(sender) {
-                Some(p) if p.requests.get(request_id).is_some_and(|r| r.serial == serial && !r.cancel.is_cancelled()) => {
+                Some(p)
+                    if p.requests
+                        .get(request_id)
+                        .is_some_and(|r| r.serial == serial && !r.cancel.is_cancelled()) =>
+                {
                     p.requests.remove(request_id);
                     true
                 }
@@ -282,7 +345,9 @@ impl Inner {
 
     fn peer_left(&self, unique: &str) {
         let mut st = self.state.lock().unwrap();
-        let Some(p) = st.peers.remove(unique) else { return };
+        let Some(p) = st.peers.remove(unique) else {
+            return;
+        };
         for r in p.requests.values() {
             self.withdraw_request(&mut st, r);
         }
@@ -296,7 +361,13 @@ impl Inner {
     }
 
     async fn wait_out_denial_cooldown(&self, client: &ClientKey) {
-        let until = self.state.lock().unwrap().prompts_by_client.get(client).and_then(|c| c.denial_cooldown_until);
+        let until = self
+            .state
+            .lock()
+            .unwrap()
+            .prompts_by_client
+            .get(client)
+            .and_then(|c| c.denial_cooldown_until);
         if let Some(until) = until {
             tokio::time::sleep_until(until.into()).await;
         }
@@ -307,8 +378,10 @@ impl Inner {
     }
 
     fn start_denial_cooldown_locked(&self, st: &mut State, client: &ClientKey) {
-        st.prompts_by_client.entry(client.clone()).or_default().denial_cooldown_until =
-            Some(Instant::now() + self.cfg.deny_cooldown);
+        st.prompts_by_client
+            .entry(client.clone())
+            .or_default()
+            .denial_cooldown_until = Some(Instant::now() + self.cfg.deny_cooldown);
     }
 
     fn display_name(&self, app_id: &str) -> String {

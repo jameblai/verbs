@@ -10,8 +10,8 @@ pub use env::*;
 pub use prompter::*;
 pub use provider::*;
 
-use tokio::sync::{Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::sync::{Mutex, MutexGuard};
 use verbs_broker::prompt::Answer;
 
 pub const BROKER: &str = "nz.blair.Verbs";
@@ -57,7 +57,8 @@ pub async fn wait_until_running(app_id: &str, running: bool) {
     let probe = Client::named("org.example.Probe").await;
     wait_for("provider running state", || async {
         let apps = probe.list_apps().await.unwrap();
-        apps.iter().any(|(id, d)| id == app_id && dict_bool(d, "running") == Some(running))
+        apps.iter()
+            .any(|(id, d)| id == app_id && dict_bool(d, "running") == Some(running))
     })
     .await;
 }
@@ -86,9 +87,16 @@ pub async fn connected_client(env: &Env, app_id: &str) -> Client {
 
 pub fn action_names(list: &str) -> Vec<String> {
     let v: serde_json::Value = serde_json::from_str(list).unwrap();
-    v.as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap().to_string()).collect()
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap().to_string())
+        .collect()
 }
 
 pub fn padded_to(len: usize, prefix: &str, suffix: &str) -> String {
-    format!("{prefix}{}{suffix}", "x".repeat(len - prefix.len() - suffix.len()))
+    format!(
+        "{prefix}{}{suffix}",
+        "x".repeat(len - prefix.len() - suffix.len())
+    )
 }

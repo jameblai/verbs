@@ -34,7 +34,11 @@ async fn caller_without_app_id_is_denied_every_method() {
 async fn caller_without_app_id_may_call_notify_actions_changed() {
     let _bus = bus_name_lock().await;
     let _env = started().await;
-    Client::new().await.call("NotifyActionsChanged", &()).await.unwrap();
+    Client::new()
+        .await
+        .call("NotifyActionsChanged", &())
+        .await
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -42,15 +46,29 @@ async fn standard_interfaces_work_before_set_name_and_do_not_block_it() {
     let _bus = bus_name_lock().await;
     let _env = started().await;
     let c = Client::new().await;
-    let std_call = |iface: &'static str, method: &'static str| c.conn.call_method(Some(BROKER), PATH, Some(iface), method, &());
+    let std_call = |iface: &'static str, method: &'static str| {
+        c.conn
+            .call_method(Some(BROKER), PATH, Some(iface), method, &())
+    };
     let version = c
         .conn
-        .call_method(Some(BROKER), PATH, Some("org.freedesktop.DBus.Properties"), "Get", &(IFACE, "version"))
+        .call_method(
+            Some(BROKER),
+            PATH,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &(IFACE, "version"),
+        )
         .await
         .unwrap();
-    assert_eq!(u32::try_from(version.body().deserialize::<OwnedValue>().unwrap()).unwrap(), 1);
+    assert_eq!(
+        u32::try_from(version.body().deserialize::<OwnedValue>().unwrap()).unwrap(),
+        1
+    );
     std_call("org.freedesktop.DBus.Peer", "Ping").await.unwrap();
-    std_call("org.freedesktop.DBus.Introspectable", "Introspect").await.unwrap();
+    std_call("org.freedesktop.DBus.Introspectable", "Introspect")
+        .await
+        .unwrap();
     c.set_name(ASSISTANT).await.unwrap();
 }
 
@@ -61,9 +79,15 @@ async fn set_name_after_another_method_is_denied() {
     let after_list_apps = Client::new().await;
     let _ = after_list_apps.list_apps().await;
     let after_notify = Client::new().await;
-    after_notify.call("NotifyActionsChanged", &()).await.unwrap();
+    after_notify
+        .call("NotifyActionsChanged", &())
+        .await
+        .unwrap();
     for c in [after_list_apps, after_notify] {
-        assert_eq!(err_name(&c.set_name(ASSISTANT).await.unwrap_err()), ACCESS_DENIED);
+        assert_eq!(
+            err_name(&c.set_name(ASSISTANT).await.unwrap_err()),
+            ACCESS_DENIED
+        );
     }
 }
 
@@ -72,7 +96,10 @@ async fn set_name_twice_is_denied() {
     let _bus = bus_name_lock().await;
     let _env = started().await;
     let c = Client::named(ASSISTANT).await;
-    assert_eq!(err_name(&c.set_name("org.example.Other").await.unwrap_err()), ACCESS_DENIED);
+    assert_eq!(
+        err_name(&c.set_name("org.example.Other").await.unwrap_err()),
+        ACCESS_DENIED
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -80,9 +107,21 @@ async fn set_name_rejects_names_that_are_not_bus_names() {
     let _bus = bus_name_lock().await;
     let _env = started().await;
     let too_long = format!("org.{}", "a".repeat(252));
-    for bad in ["", "not a name", "org", ":1.5", "org..x", "org.1x", too_long.as_str()] {
+    for bad in [
+        "",
+        "not a name",
+        "org",
+        ":1.5",
+        "org..x",
+        "org.1x",
+        too_long.as_str(),
+    ] {
         let c = Client::new().await;
-        assert_eq!(err_name(&c.set_name(bad).await.unwrap_err()), INVALID_ARGS, "{bad:?}");
+        assert_eq!(
+            err_name(&c.set_name(bad).await.unwrap_err()),
+            INVALID_ARGS,
+            "{bad:?}"
+        );
     }
 }
 
@@ -91,7 +130,10 @@ async fn set_name_rejects_the_app_id_of_an_installed_flatpak() {
     let _bus = bus_name_lock().await;
     let _env = started().await;
     let c = Client::new().await;
-    assert_eq!(err_name(&c.set_name("org.example.Flat").await.unwrap_err()), INVALID_ARGS);
+    assert_eq!(
+        err_name(&c.set_name("org.example.Flat").await.unwrap_err()),
+        INVALID_ARGS
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -101,7 +143,10 @@ async fn set_name_applies_to_its_own_connection_only() {
     let named = Client::named(ASSISTANT).await;
     named.list_apps().await.unwrap();
     let other = Client::new().await;
-    assert_eq!(err_name(&other.list_apps().await.unwrap_err()), ACCESS_DENIED);
+    assert_eq!(
+        err_name(&other.list_apps().await.unwrap_err()),
+        ACCESS_DENIED
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -116,7 +161,17 @@ async fn prompts_name_apps_by_desktop_file_name_or_else_app_id() {
     for app_id in [ASSISTANT, "org.example.NoDesktopFile"] {
         connected_client(&env, app_id).await;
     }
-    let names: Vec<(String, String)> =
-        env.prompter.connection_prompts().into_iter().map(|p| (p.client_name, p.provider_name)).collect();
-    assert_eq!(names, [("Assistant".into(), "Mail".into()), ("org.example.NoDesktopFile".into(), "Mail".into())]);
+    let names: Vec<(String, String)> = env
+        .prompter
+        .connection_prompts()
+        .into_iter()
+        .map(|p| (p.client_name, p.provider_name))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("Assistant".into(), "Mail".into()),
+            ("org.example.NoDesktopFile".into(), "Mail".into())
+        ]
+    );
 }

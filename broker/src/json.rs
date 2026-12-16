@@ -71,7 +71,12 @@ impl std::fmt::Display for ParseError {
 }
 
 pub fn parse(text: &str, mode: Mode) -> Result<Node, ParseError> {
-    let mut p = Parser { s: text.as_bytes(), text, i: 0, mode };
+    let mut p = Parser {
+        s: text.as_bytes(),
+        text,
+        i: 0,
+        mode,
+    };
     p.ws();
     let v = p.value(1)?;
     p.ws();
@@ -85,7 +90,12 @@ pub fn check_arguments(text: &str) -> Result<Node, ParseError> {
     if text.len() > MAX_ARGUMENTS_BYTES {
         return Err(ParseError("arguments are larger than 1 MiB".into()));
     }
-    let node = parse(text, Mode::Strict { max_depth: MAX_ARGUMENT_DEPTH })?;
+    let node = parse(
+        text,
+        Mode::Strict {
+            max_depth: MAX_ARGUMENT_DEPTH,
+        },
+    )?;
     if !matches!(node.value, Value::Object(_)) {
         return Err(ParseError("arguments are not a JSON object".into()));
     }
@@ -147,7 +157,11 @@ impl<'a> Parser<'a> {
             Some(b'-' | b'0'..=b'9') => self.number()?,
             _ => return Err(self.err("expected a value")),
         };
-        Ok(Node { value, start, end: self.i })
+        Ok(Node {
+            value,
+            start,
+            end: self.i,
+        })
     }
 
     fn literal(&mut self, word: &str, v: Value) -> Result<Value, ParseError> {
@@ -196,7 +210,10 @@ impl<'a> Parser<'a> {
     }
 
     fn hex4(&mut self) -> Result<u32, ParseError> {
-        let h = self.text.get(self.i..self.i + 4).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+        let h = self
+            .text
+            .get(self.i..self.i + 4)
+            .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
         let h = h.ok_or_else(|| self.err("invalid \\u escape"))?;
         self.i += 4;
         Ok(u32::from_str_radix(h, 16).unwrap())
@@ -242,7 +259,8 @@ impl<'a> Parser<'a> {
                                     self.i += 2;
                                     let lo = self.hex4()?;
                                     if LOW_SURROGATES.contains(&lo) {
-                                        paired = Some(0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00));
+                                        paired =
+                                            Some(0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00));
                                     } else {
                                         self.i = save;
                                     }
@@ -408,9 +426,19 @@ pub fn render_for_prompt(node: &Node) -> String {
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => n.clone(),
         Value::String(s) => quoted(s),
-        Value::Array(items) => format!("[{}]", items.iter().map(render_for_prompt).collect::<Vec<_>>().join(", ")),
+        Value::Array(items) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(render_for_prompt)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         Value::Object(members) => {
-            let members: Vec<String> = members.iter().map(|(k, v)| format!("{}: {}", quoted(k), render_for_prompt(v))).collect();
+            let members: Vec<String> = members
+                .iter()
+                .map(|(k, v)| format!("{}: {}", quoted(k), render_for_prompt(v)))
+                .collect();
             format!("{{{}}}", members.join(", "))
         }
     }
@@ -429,15 +457,32 @@ mod tests {
 
     #[test]
     fn visible_escapes() {
-        assert_eq!(visible("a\u{1b}[31m\u{202e}b", false), "a\\u{1b}[31m\\u{202e}b");
-        assert_eq!(visible("a\u{2028}b\u{2029}\n", true), "a\\u{2028}b\\u{2029}\n");
+        assert_eq!(
+            visible("a\u{1b}[31m\u{202e}b", false),
+            "a\\u{1b}[31m\\u{202e}b"
+        );
+        assert_eq!(
+            visible("a\u{2028}b\u{2029}\n", true),
+            "a\\u{2028}b\\u{2029}\n"
+        );
         assert_eq!(quoted("t\u{2028}o\""), "\"t\\u{2028}o\\\"\"");
-        assert_eq!(render_for_prompt(&parse("{\"k\":\"x\\n\"}", Mode::Lenient).unwrap()), "{\"k\": \"x\\u{a}\"}");
+        assert_eq!(
+            render_for_prompt(&parse("{\"k\":\"x\\n\"}", Mode::Lenient).unwrap()),
+            "{\"k\": \"x\\u{a}\"}"
+        );
     }
 
     #[test]
     fn rejects_bad_json() {
-        for bad in ["", "{", "{\"a\":01}", "{\"a\":1,}", "{\"a\":\"\t\"}", "{} x", "{\"a\":-}"] {
+        for bad in [
+            "",
+            "{",
+            "{\"a\":01}",
+            "{\"a\":1,}",
+            "{\"a\":\"\t\"}",
+            "{} x",
+            "{\"a\":-}",
+        ] {
             assert!(parse(bad, Mode::Lenient).is_err(), "{bad:?}");
         }
     }

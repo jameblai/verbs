@@ -19,7 +19,12 @@ impl Env {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("data/applications")).unwrap();
         std::fs::create_dir_all(dir.path().join("flatpak/app")).unwrap();
-        Env { dir, prompter: ScriptedPrompter::new(answer), deny_cooldown: Duration::ZERO, broker: None }
+        Env {
+            dir,
+            prompter: ScriptedPrompter::new(answer),
+            deny_cooldown: Duration::ZERO,
+            broker: None,
+        }
     }
 
     pub fn paths(&self) -> Paths {
@@ -36,7 +41,11 @@ impl Env {
     }
 
     pub fn add_desktop_file(&self, app_id: &str, name: &str, provider: bool) {
-        let implements = if provider { "Implements=nz.blair.VerbsProvider1;\n" } else { "" };
+        let implements = if provider {
+            "Implements=nz.blair.VerbsProvider1;\n"
+        } else {
+            ""
+        };
         std::fs::write(
             self.dir.path().join("data/applications").join(format!("{app_id}.desktop")),
             format!("[Desktop Entry]\nType=Application\nName={name}\nIcon=icon-{app_id}\nExec=true\n{implements}"),
@@ -45,15 +54,29 @@ impl Env {
     }
 
     pub fn remove_desktop_file(&self, app_id: &str) {
-        std::fs::remove_file(self.dir.path().join("data/applications").join(format!("{app_id}.desktop"))).unwrap();
+        std::fs::remove_file(
+            self.dir
+                .path()
+                .join("data/applications")
+                .join(format!("{app_id}.desktop")),
+        )
+        .unwrap();
     }
 
     pub fn add_installed_flatpak(&self, app_id: &str) {
         std::fs::create_dir_all(self.dir.path().join("flatpak/app").join(app_id)).unwrap();
     }
 
-    pub fn seed_connection_before_start(&self, client: &str, provider: &str, actions: &[(&str, &str)]) {
-        let actions: serde_json::Map<String, serde_json::Value> = actions.iter().map(|(n, l)| (n.to_string(), (*l).into())).collect();
+    pub fn seed_connection_before_start(
+        &self,
+        client: &str,
+        provider: &str,
+        actions: &[(&str, &str)],
+    ) {
+        let actions: serde_json::Map<String, serde_json::Value> = actions
+            .iter()
+            .map(|(n, l)| (n.to_string(), (*l).into()))
+            .collect();
         let body = serde_json::json!({
             "version": 1,
             "connections": [{
@@ -62,7 +85,11 @@ impl Env {
             }]
         });
         std::fs::create_dir_all(self.state_dir()).unwrap();
-        std::fs::write(self.state_dir().join("connections.json"), serde_json::to_vec(&body).unwrap()).unwrap();
+        std::fs::write(
+            self.state_dir().join("connections.json"),
+            serde_json::to_vec(&body).unwrap(),
+        )
+        .unwrap();
     }
 
     pub async fn start(&mut self) {
@@ -81,7 +108,9 @@ impl Env {
 impl Drop for Env {
     fn drop(&mut self) {
         if let Some(b) = self.broker.take() {
-            tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(b.shutdown()));
+            tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(b.shutdown())
+            });
         }
     }
 }

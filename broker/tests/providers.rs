@@ -4,7 +4,8 @@ use common::*;
 use std::time::Duration;
 use verbs_broker::prompt::Answer;
 
-const SEARCH_ONLY: &str = r#"[{"name":"search","inputSchema":{"type":"object"},"confirmation":"none"}]"#;
+const SEARCH_ONLY: &str =
+    r#"[{"name":"search","inputSchema":{"type":"object"},"confirmation":"none"}]"#;
 
 async fn mail_installed_and_connected_to_assistant() -> Env {
     let mut env = Env::new(Answer::Allow);
@@ -27,7 +28,10 @@ async fn list_apps_lists_installed_providers_only() {
     let (id, d) = &apps[0];
     assert_eq!(id, MAIL);
     assert_eq!(dict_str(d, "name").as_deref(), Some("Mail"));
-    assert_eq!(dict_str(d, "icon").as_deref(), Some("icon-org.example.Mail"));
+    assert_eq!(
+        dict_str(d, "icon").as_deref(),
+        Some("icon-org.example.Mail")
+    );
     let flags = ["connected", "running", "pending"].map(|k| dict_bool(d, k));
     assert_eq!(flags, [Some(false); 3]);
 }
@@ -42,7 +46,13 @@ async fn unsandboxed_owner_of_an_installed_flatpak_name_is_ignored() {
     let p = start_provider("org.example.Flat", "[]").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(p.list_actions_calls(), 0);
-    assert_eq!(dict_bool(&Client::named(ASSISTANT).await.app("org.example.Flat").await, "running"), Some(false));
+    assert_eq!(
+        dict_bool(
+            &Client::named(ASSISTANT).await.app("org.example.Flat").await,
+            "running"
+        ),
+        Some(false)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -61,7 +71,10 @@ async fn providers_are_dropped_when_desktop_files_disappear() {
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = Client::named(ASSISTANT).await;
     env.remove_desktop_file(MAIL);
-    wait_for("provider unlisted", || async { c.list_apps().await.unwrap().is_empty() }).await;
+    wait_for("provider unlisted", || async {
+        c.list_apps().await.unwrap().is_empty()
+    })
+    .await;
     c.request_connection("r", MAIL, None).await.unwrap();
     assert_eq!(reason(&c.finished("r").await.1).as_deref(), Some("failed"));
 }
@@ -71,24 +84,43 @@ async fn provider_is_not_running_until_its_first_list_actions_replies() {
     let _bus = bus_name_lock().await;
     let env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider_holding_list_actions(MAIL, SEARCH_ONLY).await;
-    wait_for("ListActions called", || async { p.list_actions_calls() == 1 }).await;
+    wait_for("ListActions called", || async {
+        p.list_actions_calls() == 1
+    })
+    .await;
     let mut connected = Client::named(ASSISTANT).await;
     let mut other = Client::named("org.example.Other").await;
 
-    assert_eq!(dict_bool(&connected.app(MAIL).await, "running"), Some(false));
+    assert_eq!(
+        dict_bool(&connected.app(MAIL).await, "running"),
+        Some(false)
+    );
     assert_eq!(connected.list_actions(MAIL).await.unwrap(), "[]");
     connected.invoke("i", MAIL, "search", "{}").await.unwrap();
-    assert_eq!(reason(&connected.finished("i").await.1).as_deref(), Some("not_running"));
+    assert_eq!(
+        reason(&connected.finished("i").await.1).as_deref(),
+        Some("not_running")
+    );
     other.request_connection("named", MAIL, None).await.unwrap();
-    assert_eq!(reason(&other.finished("named").await.1).as_deref(), Some("not_running"));
+    assert_eq!(
+        reason(&other.finished("named").await.1).as_deref(),
+        Some("not_running")
+    );
     other.request_connection("chooser", "", None).await.unwrap();
     assert_eq!(other.finished("chooser").await.0, 1);
-    assert!(env.prompter.seen.lock().unwrap().choosers[0].providers.is_empty());
+    assert!(
+        env.prompter.seen.lock().unwrap().choosers[0]
+            .providers
+            .is_empty()
+    );
     assert!(p.calls().is_empty());
 
     p.release_list_actions();
     wait_until_running(MAIL, true).await;
-    assert_eq!(action_names(&connected.list_actions(MAIL).await.unwrap()), ["search"]);
+    assert_eq!(
+        action_names(&connected.list_actions(MAIL).await.unwrap()),
+        ["search"]
+    );
     connected.invoke("j", MAIL, "search", "{}").await.unwrap();
     assert_eq!(connected.finished("j").await.0, 0);
 }
@@ -108,7 +140,10 @@ async fn provider_that_never_lists_runs_with_no_actions_after_25_seconds() {
 
     p.release_list_actions();
     p.notify_changed().await;
-    wait_for("actions listed", || async { c.list_actions(MAIL).await.unwrap() != "[]" }).await;
+    wait_for("actions listed", || async {
+        c.list_actions(MAIL).await.unwrap() != "[]"
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -117,11 +152,25 @@ async fn malformed_action_lists_count_as_no_actions() {
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider(MAIL, SEARCH_ONLY).await;
     let c = Client::named(ASSISTANT).await;
-    for bad in ["", "not json", "{}", r#"{"name":"search"}"#, "[", "null", r#"[{"name":"search","inputSchema":{"type":"object"}}] x"#] {
+    for bad in [
+        "",
+        "not json",
+        "{}",
+        r#"{"name":"search"}"#,
+        "[",
+        "null",
+        r#"[{"name":"search","inputSchema":{"type":"object"}}] x"#,
+    ] {
         p.set_actions(SEARCH_ONLY).await;
-        wait_for("valid list", || async { c.list_actions(MAIL).await.unwrap() != "[]" }).await;
+        wait_for("valid list", || async {
+            c.list_actions(MAIL).await.unwrap() != "[]"
+        })
+        .await;
         p.set_actions(bad).await;
-        wait_for(&format!("{bad:?} treated as empty"), || async { c.list_actions(MAIL).await.unwrap() == "[]" }).await;
+        wait_for(&format!("{bad:?} treated as empty"), || async {
+            c.list_actions(MAIL).await.unwrap() == "[]"
+        })
+        .await;
     }
     assert_eq!(dict_bool(&c.app(MAIL).await, "running"), Some(true));
 }
@@ -131,10 +180,19 @@ async fn list_actions_error_counts_as_running_with_no_actions() {
     let _bus = bus_name_lock().await;
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider_holding_list_actions(MAIL, SEARCH_ONLY).await;
-    p.state.list_actions_fails.store(true, std::sync::atomic::Ordering::SeqCst);
+    p.state
+        .list_actions_fails
+        .store(true, std::sync::atomic::Ordering::SeqCst);
     p.release_list_actions();
     wait_until_running(MAIL, true).await;
-    assert_eq!(Client::named(ASSISTANT).await.list_actions(MAIL).await.unwrap(), "[]");
+    assert_eq!(
+        Client::named(ASSISTANT)
+            .await
+            .list_actions(MAIL)
+            .await
+            .unwrap(),
+        "[]"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -147,7 +205,10 @@ async fn notify_actions_changed_refetches_the_list() {
     p.set_actions(SEARCH_ONLY).await;
     c.next_signal("ActionsChanged").await;
     assert_eq!(p.list_actions_calls(), 2);
-    assert_eq!(action_names(&c.list_actions(MAIL).await.unwrap()), ["search"]);
+    assert_eq!(
+        action_names(&c.list_actions(MAIL).await.unwrap()),
+        ["search"]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -155,15 +216,22 @@ async fn notify_actions_changed_during_a_list_actions_call_fetches_once_more_aft
     let _bus = bus_name_lock().await;
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider_holding_list_actions(MAIL, SEARCH_ONLY).await;
-    wait_for("ListActions called", || async { p.list_actions_calls() == 1 }).await;
-    *p.state.actions.lock().unwrap() = SEARCH_ONLY.replace("search\"", "search\",\"title\":\"Latest\"");
+    wait_for("ListActions called", || async {
+        p.list_actions_calls() == 1
+    })
+    .await;
+    *p.state.actions.lock().unwrap() =
+        SEARCH_ONLY.replace("search\"", "search\",\"title\":\"Latest\"");
     for _ in 0..3000 {
         p.notify_changed().await;
     }
     assert_eq!(p.list_actions_calls(), 1);
     p.release_list_actions();
     let c = Client::named(ASSISTANT).await;
-    wait_for("latest list applied", || async { c.list_actions(MAIL).await.unwrap().contains("Latest") }).await;
+    wait_for("latest list applied", || async {
+        c.list_actions(MAIL).await.unwrap().contains("Latest")
+    })
+    .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(p.list_actions_calls(), 2);
 }
@@ -206,7 +274,10 @@ async fn new_owner_of_a_provider_name_takes_over_and_ends_calls_to_the_old_one()
     let new = start_provider(MAIL, MAIL_ACTIONS).await;
     let (status, res) = c.finished("in-flight").await;
     assert_eq!((status, reason(&res).as_deref()), (2, Some("failed")));
-    wait_for("new owner listed", || async { new.list_actions_calls() == 1 }).await;
+    wait_for("new owner listed", || async {
+        new.list_actions_calls() == 1
+    })
+    .await;
     wait_until_running(MAIL, true).await;
     c.invoke("after", MAIL, "search", "{}").await.unwrap();
     assert_eq!(c.finished("after").await.0, 0);
