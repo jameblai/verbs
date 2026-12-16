@@ -1,0 +1,23 @@
+{
+  "name": "@verbs/cli",
+  "version": "0.1.0",
+  "description": "The verbs command: list, connect to and call Verbs providers from scripts",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "verbs": "./src/main.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "bun test",
+    "test:dbus": "dbus-run-session -- env VERBS_DBUS_TESTS=1 bun test"
+  },
+  "dependencies": {
+    "@verbs/verbs": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

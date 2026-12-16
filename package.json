@@ -11,6 +11,6 @@
   "scripts": {
     "format": "bun fmt --no-script .",
     "lint": "oxlint packages",
-    "check": "bun fmt --no-script --check . && oxlint --deny-warnings packages && bunx tsc --noEmit -p packages/verbs"
+    "check": "bun fmt --no-script --check . && oxlint --deny-warnings packages && bunx tsc --noEmit -p packages/verbs && bunx tsc --noEmit -p packages/cli && bunx tsc -p packages/mcp-bridge"
   }
 }

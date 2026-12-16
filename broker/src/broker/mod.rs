@@ -167,14 +167,13 @@ impl Broker {
         });
         conn.object_server().at(OBJECT_PATH, ExportedVerbs(VerbsInterface { inner: inner.clone() })).await?;
         inner.spawn_name_owner_watcher(owner_changes);
-        inner.check_all_provider_owners().await;
-        inner.spawn_desktop_rescanner();
-
         let reply = conn.request_name_with_flags(BUS_NAME, fdo::RequestNameFlags::DoNotQueue.into()).await?;
         if reply != fdo::RequestNameReply::PrimaryOwner {
             inner.shutdown.cancel();
             return Err(zbus::Error::NameTaken);
         }
+        inner.check_all_provider_owners().await;
+        inner.spawn_desktop_rescanner();
         Ok(Broker { inner })
     }
 
