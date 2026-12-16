@@ -397,6 +397,11 @@ impl Inner {
         self.state.lock().unwrap().index.display_name(app_id)
     }
 
+    fn app_id_if_name_shared(&self, app_id: &str) -> Option<String> {
+        let shared = self.state.lock().unwrap().index.shares_name(app_id);
+        shared.then(|| app_id.to_string())
+    }
+
     fn icon(&self, app_id: &str) -> Option<String> {
         self.state.lock().unwrap().index.icon(app_id)
     }

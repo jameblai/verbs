@@ -39,7 +39,8 @@ pub struct ConnectionPrompt {
 pub struct PromptArgument {
     pub name: String,
     /// The value, numbers exactly as written, with control, format and
-    /// line or paragraph separator characters escaped.
+    /// line or paragraph separator characters escaped. The broker may
+    /// shorten a long value, saying how many bytes it left out.
     pub value: String,
     pub declared: bool,
 }
@@ -49,6 +50,9 @@ pub struct PromptArgument {
 pub struct CallPrompt {
     pub client_name: String,
     pub provider_name: String,
+    /// The provider's app ID, given only when another installed app has the
+    /// provider's name.
+    pub provider_app_id: Option<String>,
     /// The `Icon` key of the provider's desktop file.
     pub provider_icon: Option<String>,
     pub action_name: String,
@@ -62,6 +66,9 @@ pub struct CallPrompt {
 pub struct NotRunningPrompt {
     pub client_name: String,
     pub provider_name: String,
+    /// The provider's app ID, given only when another installed app has the
+    /// provider's name.
+    pub provider_app_id: Option<String>,
     /// The `Icon` key of the provider's desktop file.
     pub provider_icon: Option<String>,
 }
@@ -98,11 +105,12 @@ mod tests {
         let r = PromptRequest::NotRunning(NotRunningPrompt {
             client_name: "C".into(),
             provider_name: "P".into(),
+            provider_app_id: None,
             provider_icon: None,
         });
         assert_eq!(
             serde_json::to_string(&r).unwrap(),
-            r#"{"not_running":{"client_name":"C","provider_name":"P","provider_icon":null}}"#
+            r#"{"not_running":{"client_name":"C","provider_name":"P","provider_app_id":null,"provider_icon":null}}"#
         );
         assert_eq!(
             serde_json::from_str::<PromptRequest>(

@@ -462,7 +462,8 @@ windows, in the language of the user's session. It MUST:
 - render all text from providers and clients as plain text, never markup;
 - keep the provider's text, the client's text and the arguments visibly
   separate;
-- let the user scroll through long content rather than cutting it off;
+- let the user scroll through long content rather than cutting it off,
+  except for long argument values (Section 8.2);
 - show prompts in windows of their own, never attached to or drawn by the
   client;
 - not make allow the default button, and ignore input to a prompt for at
@@ -512,7 +513,9 @@ For an `always` action, the call prompt shows, as separate parts:
 3. the arguments, as quoted names and values. Unicode control, format and
    line and paragraph separator characters (general categories Cc, Cf, Zl and
    Zp) are shown as visible escapes in every text the prompt shows, and
-   arguments not declared in `inputSchema.properties` are marked as such;
+   arguments not declared in `inputSchema.properties` are marked as such. The
+   broker MAY shorten an argument value longer than 4 KiB, provided it shows
+   how many bytes it left out;
 4. the client's reason, if any, labelled as the client's claim.
 
 It offers allow and deny only. The provider is not contacted until the user

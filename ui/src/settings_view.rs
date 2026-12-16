@@ -1,4 +1,4 @@
-use verbs_ui_protocol::{SettingsConnection, visible};
+use verbs_ui_protocol::{SettingsConnection, name_order, visible};
 
 /// The connections of one client, as the settings window lists them.
 #[derive(Debug, PartialEq)]
@@ -12,18 +12,19 @@ fn same_client(a: &SettingsConnection, b: &SettingsConnection) -> bool {
     a.client_app_id == b.client_app_id && a.client_sandboxed == b.client_sandboxed
 }
 
+fn order(c: &SettingsConnection) -> ((String, &str), bool, (String, &str)) {
+    (
+        name_order(&c.client_name, &c.client_app_id),
+        c.client_sandboxed,
+        name_order(&c.provider_name, &c.provider_app_id),
+    )
+}
+
 /// Groups connections by client (app ID and whether sandboxed), sorted by
-/// client and then provider name, with text escaped.
+/// client and then provider, each by [`name_order`], with text escaped.
 pub fn by_client(list: &[SettingsConnection]) -> Vec<ClientGroup<'_>> {
     let mut sorted: Vec<&SettingsConnection> = list.iter().collect();
-    sorted.sort_by_key(|c| {
-        (
-            &c.client_name,
-            &c.client_app_id,
-            c.client_sandboxed,
-            &c.provider_name,
-        )
-    });
+    sorted.sort_by(|a, b| order(a).cmp(&order(b)));
     let mut groups: Vec<ClientGroup> = Vec::new();
     for c in sorted {
         match groups.last_mut() {
@@ -59,8 +60,9 @@ mod tests {
     fn groups_by_client_and_sandboxing_in_name_order() {
         let list = [
             conn("Zed", false, "Mail"),
-            conn("Claude", false, "Mail"),
+            conn("alpha", false, "Mail"),
             conn("Claude", true, "Files"),
+            conn("Claude", false, "mail"),
             conn("Claude", false, "Files"),
         ];
         let groups: Vec<(String, String, bool, Vec<&str>)> = by_client(&list)
@@ -78,11 +80,12 @@ mod tests {
         assert_eq!(
             groups,
             [
+                ("alpha".into(), "org.alpha".into(), false, vec!["Mail"]),
                 (
                     "Claude".into(),
                     "org.Claude".into(),
                     false,
-                    vec!["Files", "Mail"]
+                    vec!["Files", "mail"]
                 ),
                 ("Claude".into(), "org.Claude".into(), true, vec!["Files"]),
                 ("Zed".into(), "org.Zed".into(), false, vec!["Mail"]),

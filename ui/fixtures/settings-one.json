@@ -1,0 +1,1 @@
+{"connections":[{"client_name":"Claude","client_app_id":"com.anthropic.Claude","client_sandboxed":false,"client_icon":"internet-web-browser","provider_name":"Notes","provider_app_id":"org.example.Notes","provider_icon":"knotes","actions":[["always","Delete a note"]]}]}

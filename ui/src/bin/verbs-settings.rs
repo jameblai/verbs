@@ -11,10 +11,13 @@ fn main() -> ExitCode {
     let (tx, rx) = async_channel::unbounded();
     std::thread::spawn(move || {
         for line in std::io::stdin().lines().map_while(Result::ok) {
-            if let Ok(update) = serde_json::from_str::<SettingsUpdate>(&line)
-                && tx.send_blocking(update).is_err()
-            {
-                break;
+            match serde_json::from_str::<SettingsUpdate>(&line) {
+                Ok(update) => {
+                    if tx.send_blocking(update).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => eprintln!("verbs-settings: ignoring an unreadable update: {e}"),
             }
         }
         std::process::exit(0);

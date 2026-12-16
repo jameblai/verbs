@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio_util::sync::CancellationToken;
+use verbs_ui_protocol::name_order;
 use zbus::zvariant::Value;
 
 pub(super) struct WaitingForPromptSlot {
@@ -85,7 +86,9 @@ impl Inner {
                         icon: st.index.icon(id),
                     })
                     .collect();
-                v.sort_by(|a, b| a.app_id.cmp(&b.app_id));
+                v.sort_by(|a, b| {
+                    name_order(&a.name, &a.app_id).cmp(&name_order(&b.name, &b.app_id))
+                });
                 v
             };
             self.wait_out_denial_cooldown(key).await;
@@ -136,6 +139,7 @@ impl Inner {
                     .not_running(NotRunningPrompt {
                         client_name,
                         provider_name,
+                        provider_app_id: self.app_id_if_name_shared(&app_id),
                         provider_icon: self.icon(&app_id),
                     })
                     .await;
@@ -355,7 +359,7 @@ impl Inner {
                 .iter()
                 .map(|(k, v)| PromptArgument {
                     name: k.clone(),
-                    value: json::render_for_prompt(v),
+                    value: json::render_argument_for_prompt(v),
                     declared: action.declared_args.contains(k),
                 })
                 .collect(),
@@ -364,6 +368,7 @@ impl Inner {
         CallPrompt {
             client_name: self.display_name(&c.key.app_id),
             provider_name: self.display_name(&c.app_id),
+            provider_app_id: self.app_id_if_name_shared(&c.app_id),
             provider_icon: self.icon(&c.app_id),
             action_name: action.display_name.clone(),
             description: action.description.clone(),

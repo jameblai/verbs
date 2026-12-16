@@ -52,6 +52,22 @@ pub fn visible(text: &str, keep_newlines: bool) -> String {
     out
 }
 
+/// `text` escaped with [`visible`] and set apart from the surrounding text
+/// as a Unicode bidirectional isolate, for inserting into a sentence.
+pub fn isolated(text: &str) -> String {
+    format!("\u{2068}{}\u{2069}", visible(text, false))
+}
+
+/// `text` cut to at most `max` grapheme clusters, ending with "…" when cut.
+pub fn shortened(text: &str, max: usize) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    let mut starts = text.grapheme_indices(true).skip(max.saturating_sub(1));
+    match (starts.next(), starts.next()) {
+        (Some((cut, _)), Some(_)) => format!("{}…", &text[..cut]),
+        _ => text.to_string(),
+    }
+}
+
 /// `s` in double quotes, escaped like a JSON string but with [`visible`]'s escapes.
 pub fn quoted(s: &str) -> String {
     let mut out = String::from('"');
@@ -82,5 +98,27 @@ mod tests {
         );
         assert_eq!(visible("a\nb", false), "a\\u{a}b");
         assert_eq!(quoted("t\u{2028}o\""), "\"t\\u{2028}o\\\"\"");
+    }
+
+    #[test]
+    fn visible_is_idempotent() {
+        for s in ["a\u{1b}[31m\u{202e}b\n\u{2068}", "\\u{1b}", "plain"] {
+            let once = visible(s, false);
+            assert_eq!(visible(&once, false), once);
+            assert_eq!(visible(&once, true), once);
+        }
+    }
+
+    #[test]
+    fn isolates_after_escaping() {
+        assert_eq!(isolated("a\u{2069}"), "\u{2068}a\\u{2069}\u{2069}");
+    }
+
+    #[test]
+    fn shortens_on_grapheme_boundaries() {
+        assert_eq!(shortened("abc", 3), "abc");
+        assert_eq!(shortened("abcd", 3), "ab…");
+        assert_eq!(shortened("e\u{301}e\u{301}e\u{301}", 2), "e\u{301}…");
+        assert_eq!(shortened("👩\u{200d}💻👩\u{200d}💻x", 2), "👩\u{200d}💻…");
     }
 }

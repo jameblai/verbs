@@ -8,11 +8,11 @@ mod prompts;
 mod settings;
 mod texts;
 
-pub use escape::{quoted, visible};
+pub use escape::{isolated, quoted, shortened, visible};
 pub use level::Level;
 pub use prompts::{
     CallPrompt, ChooserPrompt, ConnectionPrompt, NotRunningPrompt, PromptArgument, PromptReply,
     PromptRequest, ProviderChoice,
 };
 pub use settings::{SettingsConnection, SettingsRequest, SettingsUpdate};
-pub use texts::{LevelGroup, level_groups, says};
+pub use texts::{LevelGroup, level_groups, name_order, says};

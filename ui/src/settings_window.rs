@@ -6,8 +6,10 @@ use crate::widgets::{
 use gtk::glib;
 use gtk::prelude::*;
 use verbs_ui_protocol::{
-    SettingsConnection, SettingsRequest, SettingsUpdate, level_groups, visible,
+    SettingsConnection, SettingsRequest, SettingsUpdate, isolated, level_groups, visible,
 };
+
+const SHOWN_ACTIONS_PER_LEVEL: usize = 10;
 
 fn send_request(request: &SettingsRequest) {
     use std::io::Write;
@@ -19,6 +21,25 @@ fn send_request(request: &SettingsRequest) {
     }
 }
 
+fn names_column(names: &[String]) -> gtk::Box {
+    let b = column(2);
+    for n in names {
+        b.append(&text(n));
+    }
+    b
+}
+
+fn action_names(names: &[String]) -> gtk::Box {
+    let (shown, rest) = names.split_at(names.len().min(SHOWN_ACTIONS_PER_LEVEL));
+    let b = names_column(shown);
+    if !rest.is_empty() {
+        let more = gtk::Expander::new(Some(&format!("{} more", rest.len())));
+        more.set_child(Some(&names_column(rest)));
+        b.append(&more);
+    }
+    b
+}
+
 fn connection_row(c: &SettingsConnection) -> gtk::Box {
     let r = row(12);
     let icon = app_icon(c.provider_icon.as_deref(), 32);
@@ -28,12 +49,12 @@ fn connection_row(c: &SettingsConnection) -> gtk::Box {
     body.set_hexpand(true);
     let provider = visible(&c.provider_name, false);
     body.append(&styled(&provider, &["verbs-heading"]));
-    body.append(&app_id(&visible(&c.provider_app_id, false), ""));
+    body.append(&app_id(&visible(&c.provider_app_id, false)));
     for g in level_groups(&c.client_name, &c.provider_name, &c.actions) {
         let heading = dim(&g.heading);
         heading.set_margin_top(6);
         body.append(&heading);
-        body.append(&text(&g.names.join(", ")));
+        body.append(&action_names(&g.names));
     }
     if c.actions.is_empty() {
         let none = dim("No actions approved yet.");
@@ -43,9 +64,10 @@ fn connection_row(c: &SettingsConnection) -> gtk::Box {
     r.append(&body);
     let remove = gtk::Button::with_label("Remove");
     remove.set_valign(gtk::Align::Start);
-    let client = visible(&c.client_name, false);
     remove.update_property(&[gtk::accessible::Property::Label(&format!(
-        "Remove the connection of {client} to {provider}"
+        "Remove the connection of {} to {}",
+        isolated(&c.client_name),
+        isolated(&c.provider_name)
     ))]);
     let request = SettingsRequest::Remove {
         client_app_id: c.client_app_id.clone(),
@@ -67,12 +89,13 @@ fn client_heading(g: &ClientGroup) -> gtk::Box {
     let names = column(2);
     names.set_valign(gtk::Align::Center);
     names.append(&styled(&g.name, &["verbs-title"]));
+    names.append(&app_id(&g.app_id));
     let sandboxed = if first.client_sandboxed {
-        ", sandboxed"
+        "Sandboxed"
     } else {
-        ""
+        "Not sandboxed"
     };
-    names.append(&app_id(&g.app_id, sandboxed));
+    names.append(&styled(sandboxed, &["verbs-small"]));
     r.append(&names);
     r
 }

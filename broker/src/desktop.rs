@@ -191,6 +191,14 @@ impl DesktopIndex {
             .and_then(|e| e.name.clone())
             .unwrap_or_else(|| app_id.to_string())
     }
+
+    /// Whether another installed app has `app_id`'s display name.
+    pub fn shares_name(&self, app_id: &str) -> bool {
+        let name = self.display_name(app_id);
+        self.entries
+            .keys()
+            .any(|id| id != app_id && self.display_name(id) == name)
+    }
 }
 
 fn desktop_files(paths: &Paths) -> Vec<(String, PathBuf)> {
@@ -341,5 +349,26 @@ mod tests {
         assert!(e.is_provider());
         assert_eq!(e.icon.as_deref(), Some("mail"));
         assert!(parse_desktop_entry("a.b", "[Desktop Entry]\nHidden=true\n").is_none());
+    }
+
+    #[test]
+    fn shared_names() {
+        let entry = |id: &str, name: &str| {
+            let text = format!("[Desktop Entry]\nName={name}\n");
+            (id.to_string(), parse_desktop_entry(id, &text).unwrap())
+        };
+        let index = DesktopIndex {
+            entries: [
+                entry("a.Mail", "Mail"),
+                entry("b.Mail", "Mail"),
+                entry("c.F", "Files"),
+            ]
+            .into_iter()
+            .collect(),
+            fingerprint: Vec::new(),
+        };
+        assert!(index.shares_name("a.Mail"));
+        assert!(!index.shares_name("c.F"));
+        assert!(!index.shares_name("d.Unknown"));
     }
 }

@@ -103,11 +103,15 @@ fn wrap(text: &str, columns: usize) -> Vec<String> {
     lines
 }
 
+fn without_isolates(text: &str) -> String {
+    text.replace(['\u{2068}', '\u{2069}'], "")
+}
+
 fn wrapped(out: &mut String, first: &str, rest: &str, line: &str, columns: usize) {
     let width = columns
         .saturating_sub(first.len().max(rest.len()) + KEEP_LAST_COLUMN_FREE)
         .max(NARROWEST_WRAP);
-    for (i, part) in wrap(line, width).iter().enumerate() {
+    for (i, part) in wrap(&without_isolates(line), width).iter().enumerate() {
         out.push_str(if i == 0 { first } else { rest });
         out.push_str(part);
         out.push('\n');
@@ -122,7 +126,8 @@ fn quoted_block(out: &mut String, text: &str, columns: usize) {
 
 fn says(out: &mut String, client_name: &str, reason: &Option<String>, columns: usize) {
     if let Some(r) = reason {
-        out.push_str(&format!("\n{}\n", verbs_ui_protocol::says(client_name)));
+        let label = without_isolates(&verbs_ui_protocol::says(client_name));
+        out.push_str(&format!("\n{label}\n"));
         quoted_block(out, r, columns);
     }
 }
@@ -146,18 +151,27 @@ pub fn chooser_text(p: &ChooserPrompt, columns: usize) -> String {
     s
 }
 
+fn app_id_line(out: &mut String, app_id: &str, columns: usize) {
+    wrapped(
+        out,
+        "  ",
+        "  ",
+        &format!("({})", visible(app_id, false)),
+        columns,
+    );
+}
+
 pub fn connection_text(p: &ConnectionPrompt, columns: usize) -> String {
     let mut s = String::new();
     wrapped(&mut s, "", "  ", &p.question(), columns);
-    let app_id = format!("({})", visible(&p.provider_app_id, false));
-    wrapped(&mut s, "  ", "  ", &app_id, columns);
+    app_id_line(&mut s, &p.provider_app_id, columns);
     for g in p.level_groups() {
         s.push('\n');
         wrapped(&mut s, "", "  ", &g.heading, columns);
         wrapped(&mut s, "  ", "  ", &g.names.join(", "), columns);
     }
     if p.actions.is_empty() {
-        s.push_str(&format!("\n{}\n", p.no_actions()));
+        s.push_str(&format!("\n{}\n", without_isolates(&p.no_actions())));
     }
     says(&mut s, &p.client_name, &p.reason, columns);
     s
@@ -166,6 +180,9 @@ pub fn connection_text(p: &ConnectionPrompt, columns: usize) -> String {
 pub fn call_text(p: &CallPrompt, columns: usize) -> String {
     let mut s = String::new();
     wrapped(&mut s, "", "  ", &p.question(), columns);
+    if let Some(id) = &p.provider_app_id {
+        app_id_line(&mut s, id, columns);
+    }
     if let Some(d) = &p.description {
         s.push('\n');
         quoted_block(&mut s, d, columns);
@@ -187,7 +204,11 @@ pub fn call_text(p: &CallPrompt, columns: usize) -> String {
 }
 
 pub fn not_running_text(p: &NotRunningPrompt) -> String {
-    format!("{}\n", p.message())
+    let id = p
+        .provider_app_id
+        .as_ref()
+        .map_or_else(String::new, |id| format!("({})\n", visible(id, false)));
+    format!("{}\n{id}", without_isolates(&p.message()))
 }
 struct TtyPrompter {
     one_prompt_at_a_time: tokio::sync::Mutex<Option<UnboundedReceiver<(Instant, String)>>>,
@@ -378,6 +399,7 @@ mod tests {
             &CallPrompt {
                 client_name: "Claude".into(),
                 provider_name: "Mail".into(),
+                provider_app_id: None,
                 provider_icon: None,
                 action_name: "Send email".into(),
                 description: Some("Sends\u{1b}[2J".into()),
@@ -442,6 +464,7 @@ mod tests {
             &CallPrompt {
                 client_name: "Claude".into(),
                 provider_name: "Mail".into(),
+                provider_app_id: None,
                 provider_icon: None,
                 action_name: "Send".into(),
                 description: Some(long.clone()),
@@ -470,6 +493,7 @@ mod tests {
             &CallPrompt {
                 client_name: "Claude".into(),
                 provider_name: "Mail".into(),
+                provider_app_id: None,
                 provider_icon: None,
                 action_name: "Send".into(),
                 description: None,
@@ -507,6 +531,20 @@ mod tests {
             80,
         );
         assert!(t.contains("1. Mail (org.a.Mail)\n  2. Mail (org.b.Mail)\n  3. Files\n"));
+    }
+
+    #[test]
+    fn terminal_text_has_no_isolates_and_names_shared_providers() {
+        let t = not_running_text(&NotRunningPrompt {
+            client_name: "Claude".into(),
+            provider_name: "Mail".into(),
+            provider_app_id: Some("org.b.Mail".into()),
+            provider_icon: None,
+        });
+        assert_eq!(
+            t,
+            "Claude wants to use Mail, which is not open.\nOpen Mail, then ask Claude again.\n(org.b.Mail)\n"
+        );
     }
 
     #[test]

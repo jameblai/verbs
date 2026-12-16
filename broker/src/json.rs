@@ -357,6 +357,21 @@ impl<'a> Parser<'a> {
     }
 }
 
+const MAX_PROMPT_VALUE_BYTES: usize = 4096;
+
+/// [`render_for_prompt`], cut after 4 KiB with a note of how many bytes of
+/// the rendering were left out.
+pub fn render_argument_for_prompt(node: &Node) -> String {
+    let mut s = render_for_prompt(node);
+    if s.len() > MAX_PROMPT_VALUE_BYTES {
+        let cut = s.floor_char_boundary(MAX_PROMPT_VALUE_BYTES);
+        let left_out = s.len() - cut;
+        s.truncate(cut);
+        s.push_str(&format!("… and {left_out} more bytes"));
+    }
+    s
+}
+
 pub fn render_for_prompt(node: &Node) -> String {
     match &node.value {
         Value::Null => "null".into(),
@@ -397,6 +412,19 @@ mod tests {
         assert_eq!(
             render_for_prompt(&parse("{\"k\":\"x\\n\"}", Mode::Lenient).unwrap()),
             "{\"k\": \"x\\u{a}\"}"
+        );
+    }
+
+    #[test]
+    fn shortens_long_argument_values_on_a_char_boundary() {
+        let short = parse("\"abc\"", Mode::Lenient).unwrap();
+        assert_eq!(render_argument_for_prompt(&short), "\"abc\"");
+        let long = parse(&format!("\"a{}\"", "é".repeat(3000)), Mode::Lenient).unwrap();
+        let rendered = render_for_prompt(&long);
+        assert_eq!(rendered.len(), 6003);
+        assert_eq!(
+            render_argument_for_prompt(&long),
+            format!("\"a{}… and 1907 more bytes", "é".repeat(2047))
         );
     }
 
