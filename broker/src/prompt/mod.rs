@@ -69,7 +69,6 @@ impl Prompter for FixedPrompter {
     }
 }
 
-/// The values of `--prompter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum PrompterFlag {
     /// Shows prompt windows with verbs-prompter
