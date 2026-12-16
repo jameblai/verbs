@@ -1,60 +1,44 @@
 # Verbs Notes
 
-A small Electron notes app that is a Verbs provider with the app ID
-`nz.blair.VerbsNotes`. Its window updates as a client calls its actions, so you
-can watch an assistant work.
+Demo Electron notes app acting as a Verbs provider (`nz.blair.VerbsNotes`).
 
-| Action                                                               | Level    | Why (spec Section 7.1)                       |
-| -------------------------------------------------------------------- | -------- | -------------------------------------------- |
-| `list_notes`, `read_note`, `search_notes`                            | `none`   | Read-only                                    |
-| `create_note`, `move_to_trash`, `restore_note`                       | `prompt` | Changes saved notes in a way the user undoes |
-| `edit_note`                                                          | `always` | Replaces text that cannot be got back        |
-| `empty_trash`                                                        | `always` | Destroys notes permanently                   |
-| `share_note`, only while **Enable sharing** is checked in the window | `always` | Reaches other people                         |
+| Action                                                   | Level    | Reason                   |
+| -------------------------------------------------------- | -------- | ------------------------ |
+| `list_notes`, `read_note`, `search_notes`                | `none`   | Read-only                |
+| `create_note`, `move_to_trash`, `restore_note`           | `prompt` | Undoable change          |
+| `edit_note`                                              | `always` | Overwrites text          |
+| `empty_trash`                                            | `always` | Permanent deletion       |
+| `share_note` (when **Enable sharing** is checked in app) | `always` | Simulated external share |
 
-Sharing is simulated: `share_note` only records the address on the note.
-Notes are saved to `notes.json` in Electron's user data directory
-(`~/.config/Verbs Notes`).
+Notes are saved to `notes.json` in `~/.config/Verbs Notes`.
 
 ## Running
 
-From the repository root, on a Linux desktop session:
+From the repository root in a Linux desktop session:
 
 ```sh
 bun install
 cargo build
-target/debug/verbs-broker              # shows prompt windows
-bun run --cwd examples/notes install-desktop  # writes ~/.local/share/applications/nz.blair.VerbsNotes.desktop
-bun run --cwd examples/notes start            # builds and opens the window
+target/debug/verbs-broker
+bun run --cwd examples/notes install-desktop
+bun run --cwd examples/notes start
 ```
 
-Then call it with the `verbs` command:
+Call actions with the CLI:
 
 ```sh
 alias verbs="bun $PWD/packages/cli/src/main.ts"
 verbs connect nz.blair.VerbsNotes --reason "Try the demo"
 verbs call nz.blair.VerbsNotes create_note --arg title=Groceries --arg body=Milk
 verbs call nz.blair.VerbsNotes list_notes
-verbs call nz.blair.VerbsNotes empty_trash   # the broker asks first
+verbs call nz.blair.VerbsNotes empty_trash
 ```
 
-Checking **Enable sharing** adds `share_note`, which stays hidden from
-connected clients until they connect again and the user approves it (spec
-Section 6.2).
-
-Or point an MCP client at `packages/mcp-bridge/src/main.ts` (see its README)
-and ask the assistant to tidy your notes. `bun run uninstall-desktop` removes
-the desktop file.
-
-## Layout
-
-The notes store (`src/notes.ts`), its file (`src/notes-file.ts`) and the
-actions (`src/actions.ts`) are plain TypeScript without Electron. `src/main.ts`
-wires them to the window and the bus; `src/preload.ts` and `src/renderer.ts`
-are the sandboxed window.
+Run `bun run --cwd examples/notes uninstall-desktop` to remove the desktop file.
 
 ## Tests
 
-`bun test` runs the store and action tests. `bun run test:dbus` also runs the
-provider against the real broker on a private bus; build the broker first, or
-set `VERBS_BROKER` to its path.
+```sh
+bun test            # unit tests
+bun run test:dbus   # integration tests (requires built broker or VERBS_BROKER)
+```

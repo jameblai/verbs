@@ -20,6 +20,7 @@ jobs:
           components: rustfmt
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - run: bun run docs:build
 
   test:
     runs-on: ubuntu-latest

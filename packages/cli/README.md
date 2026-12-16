@@ -1,8 +1,6 @@
 # @verbs/cli
 
-The `verbs` command lists Verbs providers, connects to them and calls their
-actions, for scripts and testing. It runs with Bun and never prompts: the
-broker asks the user.
+Command-line Verbs client for scripts and testing (runs with Bun).
 
 ```sh
 verbs apps
@@ -14,48 +12,41 @@ verbs disconnect org.example.Mail
 verbs --app-id org.example.Script apps
 ```
 
-| Command                                      | Does                                                                     |
-| -------------------------------------------- | ------------------------------------------------------------------------ |
-| `apps`                                       | Lists providers: app ID, name, and whether running, connected or pending |
-| `connect <app-id> [--reason TEXT]`           | Asks the user to connect, and waits for the answer                       |
-| `disconnect <app-id>`                        | Removes the connection                                                   |
-| `actions <app-id>`                           | Lists approved actions: name, confirmation level, title and description  |
-| `call <app-id> <action> [JSON \| --arg ...]` | Calls an action and prints its result. Takes `--reason TEXT`             |
-| `settings`                                   | Shows the broker's settings window, where the user removes connections   |
-
-`verbs --help` lists the commands, and `verbs <command> --help` adds that
-command's own options.
-
-Arguments to `call` are a JSON object, passed on as written, or built from
-`--arg key=value` (a string) and `--arg key:=JSON` (any JSON value).
+| Command                                      | Does                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| `apps`                                       | Lists providers and connection status                                  |
+| `connect <app-id> [--reason TEXT]`           | Requests a connection from the user                                    |
+| `disconnect <app-id>`                        | Removes a connection                                                   |
+| `actions <app-id>`                           | Lists approved actions                                                 |
+| `call <app-id> <action> [JSON \| --arg ...]` | Calls an action (`--arg k=v` string, `--arg k:=JSON` JSON, `--reason`) |
+| `settings`                                   | Opens the broker's settings window                                     |
 
 Global options:
 
-- `--app-id ID` claims an app ID with `SetName`, by default
-  `nz.blair.VerbsCli`. Commands in a terminal often have no app ID of their
-  own, and the broker refuses callers without one, so `verbs` always calls
-  `SetName`. Connections belong to the app ID, so scripts that should not
-  share them pass their own.
-- `--json` prints results as JSON on stdout and errors as a JSON object with
-  the error's `_tag` and `message` on stderr.
+- `--app-id ID`: claims an app ID via `SetName` (default `nz.blair.VerbsCli`).
+  Pass a separate ID for scripts that should not share connections.
+- `--json`: prints JSON results to stdout and `{ _tag, message }` errors to
+  stderr.
 
-Ctrl-C cancels an open `connect` or `call` request before exiting.
+Run `verbs --help` or `verbs <command> --help` for full usage. Ctrl-C cancels
+in-flight `connect` and `call` requests.
 
 ## Exit codes
 
-| Code | Meaning                                                     |
-| ---- | ----------------------------------------------------------- |
-| 0    | Success                                                     |
-| 1    | Any other failure, such as the broker not running           |
-| 2    | Invalid command line or app ID                              |
-| 3    | The user denied the request                                 |
-| 4    | The provider is not running                                 |
-| 5    | Access denied: not connected, or the action is not approved |
-| 6    | The action ran but failed: its result has `isError: true`   |
-| 130  | Cancelled with Ctrl-C                                       |
+| Code | Meaning                                              |
+| ---- | ---------------------------------------------------- |
+| 0    | Success                                              |
+| 1    | General failure (e.g. broker not running)            |
+| 2    | Invalid arguments or app ID                          |
+| 3    | Denied by user                                       |
+| 4    | Provider not running                                 |
+| 5    | Access denied (not connected or action not approved) |
+| 6    | Action failed (`isError: true`)                      |
+| 130  | Cancelled with Ctrl-C                                |
 
 ## Tests
 
-`bun test` runs the argument parsing tests. `bun run test:dbus` also runs the
-CLI against the real broker on a private bus; build the broker first with
-`cargo build` in `broker/`, or set `VERBS_BROKER` to its path.
+```sh
+bun test            # unit tests
+bun run test:dbus   # integration tests (requires built broker or VERBS_BROKER)
+```
