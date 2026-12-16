@@ -1,8 +1,8 @@
 # Conformance cases
 
 Shared test data that every implementation in this repository must pass. The
-Rust broker and the TypeScript library both load these files in their test
-suites, so the spec, the broker and the library cannot drift apart silently.
+Rust broker loads every file in its tests and the TypeScript library loads
+those that apply to it (all but `unit-names.json`), so the spec, the broker and the library cannot drift apart silently.
 
 | File | Covers |
 | --- | --- |

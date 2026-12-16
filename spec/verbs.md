@@ -120,7 +120,8 @@ can create a systemd unit with any name, including the names Flatpak uses for
 its own applications.
 
 An unsandboxed caller can call `SetName` once per D-Bus connection, before any
-other method, to choose its app ID. The broker MUST reject `SetName` from
+other method, to choose its app ID. A rejected `SetName` does not count, so the
+caller can try again. The broker MUST reject `SetName` from
 sandboxed callers, for names that are not valid D-Bus well-known names, and
 for the app ID of an installed Flatpak. No desktop file is needed.
 
@@ -140,7 +141,7 @@ run in it. Command-line clients SHOULD therefore call `SetName`.
 
 The broker MAY be restarted. Clients SHOULD watch the owner of
 `nz.blair.Verbs`, treat their open requests as ended with reason `failed`
-when it changes, and call `SetName` again if they used it.
+when the previous broker leaves the bus, and call `SetName` again if they used it.
 
 ## 4. Providers
 
@@ -189,8 +190,9 @@ follow changes with `NameOwnerChanged`.
 
 The broker fetches a provider's actions with `ListActions` when the provider
 appears, and again whenever the provider calls `NotifyActionsChanged` on the
-broker. The broker MUST accept `NotifyActionsChanged` only from a running
-provider's unique name. A provider counts as running only once its first `ListActions` has
+broker. The broker MUST accept `NotifyActionsChanged` only from the unique name
+that owns a provider's app ID, whether or not the provider counts as running
+yet. A provider counts as running only once its first `ListActions` has
 replied. If `ListActions` has not replied after 25 seconds, the broker MAY
 treat the provider as running with no actions until it calls
 `NotifyActionsChanged`. Providers decide at runtime which actions to list, for
@@ -274,8 +276,9 @@ for any other reason than these and the size limit in Section 10:
 - `confirmation` is added.
 - Only JSON Schema 2020-12 is allowed.
 - MCP's `icons` and `_meta` fields MAY appear and are passed to clients
-  unchanged. The broker MUST NOT fetch icon URLs. Clients MUST ignore
-  `execution`, because Verbs has no equivalent of MCP tasks.
+  unchanged. The broker MUST NOT fetch icon URLs. Clients MUST NOT
+  rely on `execution`, because Verbs has no equivalent of MCP tasks; libraries
+  pass it on unchanged.
 - Only MCP tools have an equivalent. Resources, prompts, sampling and
   elicitation do not.
 
@@ -499,7 +502,8 @@ reason `failed`.
 
 The broker MUST forward an approved call only if the action's definition is
 still the one the prompt showed; otherwise the call ends with reason `failed`.
-The broker MAY close the prompt as soon as the definition changes.
+The broker MAY close the prompt as soon as the definition changes or the
+connection is removed.
 
 ## 9. Calls
 

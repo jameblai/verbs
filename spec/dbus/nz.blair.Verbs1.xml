@@ -37,7 +37,7 @@
         @app_id: The app ID to use for this D-Bus connection.
 
         Lets an unsandboxed client choose its app ID. It MUST be called
-        before any other method, at most once per D-Bus connection. Child
+        before any other method, and succeeds at most once per D-Bus connection. Child
         processes do not inherit it. If the broker restarts, the client calls
         it again.
 
