@@ -2,16 +2,16 @@
 
 # Verbs
 
-Draft specification and reference implementation for Linux desktop applications
-to expose actions over D-Bus through a user-session broker.
+Experimental spec for Linux desktop apps to expose actions to AI assistants.
 
 [Documentation](https://verbs.blair.nz)
 
 </div>
 
-## Getting Started
+## Getting started
 
-Requires Bun, Rust, GTK 4 development files and D-Bus.
+Building and checking Verbs requires Bun, Rust, GTK 4 development files and
+D-Bus.
 
 ```sh
 bun install

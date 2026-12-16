@@ -2,9 +2,8 @@
 
 Verbs lets Linux desktop applications offer **actions** to programs acting on
 the user's behalf, such as AI assistants, through a **broker** that asks the
-user before anything risky happens. "Verbs" is only the project's name; the
-spec's terms table in [spec/verbs.md](spec/verbs.md#1-conventions) is
-normative.
+user before high-risk actions run. "Verbs" is only the project's name. The
+terms table in [spec/verbs.md](spec/verbs.md#1-conventions) is normative.
 
 ## Language
 
@@ -16,7 +15,7 @@ _Avoid_: Server, host, plugin, extension, target
 
 **Client**:
 A program that calls **actions**, such as an AI assistant or a script.
-_Avoid_: Agent, consumer, assistant (except as an example of a **client**)
+_Avoid_: Agent, consumer and assistant when used as a synonym for **client**
 
 **Broker**:
 The user-session service between **clients** and **providers** that implements
@@ -41,8 +40,8 @@ _Avoid_: Verb, tool, intent, command, capability, skill, function
 
 **Action definition**:
 The JSON object describing an **action**: its name, schemas and
-**confirmation level**. Mirrors MCP's `Tool`, so MCP field names such as
-`inputSchema` stay.
+**confirmation level**. This format follows MCP's `Tool` definition, so MCP
+field names such as `inputSchema` stay.
 _Avoid_: Tool definition, manifest
 
 **Confirmation level**:
@@ -63,8 +62,8 @@ _Avoid_: Handle, token, job ID
 
 **Connection**:
 The user's permission for one **client** to use one **provider**'s **actions**.
-Not a D-Bus connection, which is one process attached to the bus.
-_Avoid_: Grant, link, pairing, authorization, session
+It is not a D-Bus connection, which is one process attached to the bus.
+_Avoid_: Grant, link, pairing, authorisation, session
 
 **Prompt**:
 The Allow/Deny window the **broker** shows the user, for a **connection** or

@@ -1,6 +1,7 @@
 # @verbs/cli
 
-Command-line Verbs client for scripts and testing (runs with Bun).
+`@verbs/cli` is a command-line Verbs client for scripts and testing that runs on
+Bun.
 
 ```sh
 verbs apps
@@ -13,22 +14,23 @@ verbs settings
 verbs --app-id org.example.Script apps
 ```
 
-- `--app-id ID`: claims an app ID via `SetName` (default `nz.blair.VerbsCli`).
-- `--json`: prints JSON results to stdout and `{ _tag, message }` errors to
+- `--app-id ID` claims an app ID through `SetName`. It defaults to
+  `nz.blair.VerbsCli`.
+- `--json` prints JSON results to stdout and `{ _tag, message }` errors to
   stderr.
 
 Run `verbs --help` or `verbs <command> --help` for full usage. Ctrl-C cancels
-in-flight `connect` and `call` requests.
+open `connect` and `call` requests.
 
 ## Exit codes
 
-| Code | Meaning                                              |
-| ---- | ---------------------------------------------------- |
-| 0    | Success                                              |
-| 1    | General failure (e.g. broker not running)            |
-| 2    | Invalid arguments or app ID                          |
-| 3    | Denied by user                                       |
-| 4    | Provider not running                                 |
-| 5    | Access denied (not connected or action not approved) |
-| 6    | Action failed (`isError: true`)                      |
-| 130  | Cancelled with Ctrl-C                                |
+| Code | Meaning                                                                   |
+| ---- | ------------------------------------------------------------------------- |
+| 0    | Success                                                                   |
+| 1    | General failure, such as the broker not running                           |
+| 2    | Invalid arguments or app ID                                               |
+| 3    | Denied by user                                                            |
+| 4    | Provider not running                                                      |
+| 5    | Access denied because the client is not connected or action is unapproved |
+| 6    | Action failed with `isError: true`                                        |
+| 130  | Cancelled with Ctrl-C                                                     |

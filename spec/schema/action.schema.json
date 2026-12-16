@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Verbs action definition",
-  "description": "A Verbs action definition, as returned by ListActions. Derived from the MCP Tool definition in revision 2025-11-25, with an added confirmation field. Verbs 0.1 (draft). See spec/verbs.md, section 5.",
+  "description": "A Verbs action definition returned by ListActions. Based on the MCP Tool definition in revision 2025-11-25, with an added confirmation field. Verbs 0.1 draft. See spec/verbs.md, section 5.",
   "type": "object",
   "required": ["name", "inputSchema"],
   "properties": {
     "name": {
       "type": "string",
-      "description": "Identifier, unique within the provider. MUST NOT be empty, longer than 1024 bytes in UTF-8 (checked outside this schema), or contain U+0000. SHOULD be 1 to 128 characters of A-Z, a-z, 0-9, _, - and ., as in MCP.",
+      "description": "Identifier, unique within the provider. MUST NOT be empty, longer than 1024 bytes in UTF-8 or contain U+0000. The broker checks the byte limit outside this schema. SHOULD be 1 to 128 characters of A-Z, a-z, 0-9, _, - and ., as in MCP.",
       "minLength": 1,
       "not": {
         "pattern": "\u0000"
@@ -71,15 +71,15 @@
     "confirmation": {
       "enum": ["none", "prompt", "always"],
       "default": "always",
-      "description": "Who must confirm each call: nobody (none), the client as recommended by the provider (prompt) or the broker (always). Defaults to always. See spec/verbs.md, section 7."
+      "description": "Who must confirm each call: nobody for none, the client as recommended by the provider for prompt or the broker for always. Defaults to always. See spec/verbs.md, section 7."
     },
     "icons": {
       "type": "array",
-      "description": "MCP icons. Passed to clients unchanged. The broker does not fetch icon URLs."
+      "description": "MCP icons. The broker passes this field to clients unchanged and does not fetch icon URLs."
     },
     "_meta": {
       "type": "object",
-      "description": "MCP metadata. Passed to clients unchanged."
+      "description": "MCP metadata. The broker passes this field to clients unchanged."
     },
     "execution": {
       "type": "object",

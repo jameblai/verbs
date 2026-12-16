@@ -1,15 +1,15 @@
 <?xml version="1.0"?>
 <!--
-  Verbs 0.1 (draft). See spec/verbs.md.
+  Verbs 0.1 draft. See spec/verbs.md.
 -->
 <node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
   <!--
       nz.blair.Verbs1:
       @short_description: Verbs broker interface
 
-      Implemented by the Verbs broker on the bus name ``nz.blair.Verbs`` at
-      the object path ``/nz/blair/Verbs``. Clients use it to connect to
-      providers and call their actions. Providers use only
+      The Verbs broker implements this interface on the bus name
+      ``nz.blair.Verbs`` at the object path ``/nz/blair/Verbs``. Clients use
+      it to connect to providers and call their actions. Providers use only
       ``NotifyActionsChanged``.
 
       Clients MUST ignore signals that do not come from the current unique
@@ -37,13 +37,13 @@
         SetName:
         @app_id: The app ID to use for this D-Bus connection.
 
-        Lets an unsandboxed client choose its app ID. It MUST be called
-        before any other method except ``OpenSettings``, and succeeds at most once per D-Bus connection. Child
-        processes do not inherit it. If the broker restarts, the client calls
-        it again.
+        Lets an unsandboxed client choose its app ID. The client MUST call it
+        before any other method except ``OpenSettings``, and it succeeds at
+        most once per D-Bus connection. Child processes do not inherit it. If
+        the broker restarts, the client calls it again.
 
-        No desktop file is needed. Prompts show the desktop file's name if
-        there is one, and the app ID otherwise.
+        The client needs no desktop file. Prompts show the desktop file's name
+        if there is one, and the app ID otherwise.
 
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the caller
         is sandboxed or has already called a method other than
@@ -98,13 +98,14 @@
         Asks the user to connect the client to a provider. When @app_id is
         empty, the broker first shows a chooser of running providers. When a
         sandboxed client names a provider that is not running, the broker
-        shows a window asking the user to open it and ends the request with
-        ``not_running`` only once the user closes it, or MAY continue to the
-        connection prompt if the user opens it meanwhile. An @app_id that is
-        not an installed provider ends the request at once with ``failed``.
-        If the client is already connected and nothing is waiting for
-        approval, the request succeeds without a prompt. On success,
-        ``Finished`` carries the provider's ``app_id`` (``s``).
+        shows a window asking the user to open it. The broker ends the request
+        with ``not_running`` only after the user closes the window, or MAY
+        continue to the connection prompt if the user opens the provider
+        first. An @app_id that is not an installed provider ends the request
+        at once with ``failed``. If the client is already connected and
+        nothing is waiting for approval, the request succeeds without a
+        prompt. On success, ``Finished`` carries the provider's ``app_id``
+        (``s``).
 
         Supported keys in the @options vardict include:
 
@@ -200,12 +201,11 @@
         Cancel:
         @request_id: Identifier of the request.
 
-        Ends one of the calling connection's own open requests at once, and does nothing
-        if the connection has no open request with this ID. ``Finished`` follows
-        with reason
-        ``cancelled``. A waiting or queued prompt is closed; a call already
-        forwarded to the provider keeps running and its result is
-        discarded.
+        Ends one of the calling connection's own open requests at once, and
+        does nothing if the connection has no open request with this ID.
+        ``Finished`` follows with reason ``cancelled``. The broker closes any
+        waiting or queued prompt. A call already forwarded to the provider
+        keeps running, and the broker discards its result.
     -->
     <method name="Cancel">
       <arg type="s" name="request_id" direction="in"/>
@@ -214,7 +214,7 @@
     <!--
         NotifyActionsChanged:
 
-        Called by a provider when its action list has changed. The broker
+        A provider calls this method when its action list changes. The broker
         fetches the list again. The broker MUST ignore the call unless it
         comes from the unique bus name that owns a provider's app ID, whether
         or not the provider counts as running yet. Callers with an empty app
@@ -226,10 +226,10 @@
         OpenSettings:
 
         Shows the broker's settings window, where the user can see and remove
-        connections (Section 6.3). Any caller may call it, including one with
-        an empty app ID. While the window is open, further calls bring it
-        forward instead of opening another. It does not count as the first
-        method call for ``SetName``.
+        connections, as defined in Section 6.3. Any caller may call it,
+        including one with an empty app ID. While the window is open, further
+        calls bring it forward instead of opening another. It does not count
+        as the first method call for ``SetName``.
     -->
     <method name="OpenSettings"/>
 
@@ -239,9 +239,9 @@
         @status: 0 for success, 1 if the user denied the request, 2 otherwise.
         @results: Vardict with the results.
 
-        Sent once for each request, to the client that made it. Clients
-        MUST ignore it unless it comes from the current unique owner of
-        ``nz.blair.Verbs``.
+        The broker sends this signal once for each request, to the client that
+        made it. Clients MUST ignore it unless it comes from the current
+        unique owner of ``nz.blair.Verbs``.
 
         Keys in the @results vardict, besides those of the method:
 
@@ -264,9 +264,9 @@
         ActionsChanged:
         @app_id: App ID of the provider.
 
-        Sent to every connection of each connected client that has called a
-        broker method, never as a broadcast, when the actions it can see from
-        the provider have changed.
+        The broker sends this signal to every connection of each connected
+        client that has called a broker method, never as a broadcast, when the
+        actions visible to that client change.
     -->
     <signal name="ActionsChanged">
       <arg type="s" name="app_id"/>
@@ -277,9 +277,9 @@
         @app_id: App ID of the provider.
         @connected: Whether the client is now connected.
 
-        Sent to every connection of the client that has called a broker
-        method, never as a broadcast, when its connection is created or
-        revoked.
+        The broker sends this signal to every connection of the client that
+        has called a broker method, never as a broadcast, when its connection
+        is created or revoked.
     -->
     <signal name="ConnectionChanged">
       <arg type="s" name="app_id"/>
