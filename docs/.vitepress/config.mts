@@ -8,8 +8,10 @@ export default withMermaid(
       "Draft specification for Linux desktop applications to expose actions over D-Bus through a user-session broker.",
     markdown: {
       anchor: {
-        slugify: (str) =>
-          str
+        // VitePress prefixes numeric headings (e.g. "1. Conventions") with "_",
+        // which breaks the Contents links in spec/verbs.md.
+        slugify: (s) =>
+          s
             .trim()
             .toLowerCase()
             .replace(/[^\w\s-]/g, "")
@@ -17,24 +19,15 @@ export default withMermaid(
       },
     },
     themeConfig: {
-      search: {
-        provider: "local",
-      },
-      outline: {
-        level: [2, 3],
-      },
+      search: { provider: "local" },
+      outline: [2, 3],
       nav: [
         { text: "Specification", link: "/verbs" },
         { text: "Rationale", link: "/rationale" },
       ],
       sidebar: [
-        {
-          text: "Documentation",
-          items: [
-            { text: "Specification", link: "/verbs" },
-            { text: "Rationale", link: "/rationale" },
-          ],
-        },
+        { text: "Specification", link: "/verbs" },
+        { text: "Rationale", link: "/rationale" },
       ],
     },
   }),

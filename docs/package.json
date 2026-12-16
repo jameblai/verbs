@@ -3,10 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "sync-assets": "bun scripts/sync-spec-assets.ts",
+    "sync-assets": "rm -rf public/dbus public/schema && mkdir -p public && cp -R ../spec/dbus ../spec/schema public/",
     "dev": "bun run sync-assets && vitepress dev",
-    "build": "bun run sync-assets && vitepress build",
-    "preview": "vitepress preview"
+    "build": "bun run sync-assets && vitepress build"
   },
   "devDependencies": {
     "mermaid": "^11.12.0",
