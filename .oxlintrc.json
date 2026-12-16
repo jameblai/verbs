@@ -1,24 +1,14 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "typescript",
-    "import",
-    "unicorn",
-    "oxc"
-  ],
+  "plugins": ["typescript", "import", "unicorn", "oxc"],
   "categories": {
     "correctness": "error",
     "suspicious": "warn"
   },
-  "ignorePatterns": [
-    "**/dist/**",
-    "**/node_modules/**"
-  ],
+  "ignorePatterns": ["**/dist/**", "**/node_modules/**"],
   "overrides": [
     {
-      "files": [
-        "**/test/**"
-      ],
+      "files": ["**/test/**"],
       "rules": {
         "unicorn/consistent-function-scoping": "off"
       }

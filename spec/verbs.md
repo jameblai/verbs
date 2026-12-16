@@ -45,16 +45,16 @@ recommendation.
 
 Lengths are counted in Unicode code points unless given in bytes.
 
-| Term | Meaning |
-| --- | --- |
-| Action | Something an application can do for a client, described by an action definition. |
-| Provider | An application that exposes actions. |
-| Client | A program that calls actions, such as an AI assistant, identified by its app ID (Section 9.1). |
-| Broker | The user-session service that implements `nz.blair.Verbs1`. |
-| App ID | An application's identifier, for example `org.example.Mail` (Section 3). |
-| Sandboxed | Running in a Flatpak sandbox (Section 3). |
+| Term              | Meaning                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Action            | Something an application can do for a client, described by an action definition.                                                         |
+| Provider          | An application that exposes actions.                                                                                                     |
+| Client            | A program that calls actions, such as an AI assistant, identified by its app ID (Section 9.1).                                           |
+| Broker            | The user-session service that implements `nz.blair.Verbs1`.                                                                              |
+| App ID            | An application's identifier, for example `org.example.Mail` (Section 3).                                                                 |
+| Sandboxed         | Running in a Flatpak sandbox (Section 3).                                                                                                |
 | Installed Flatpak | An application installed in the system or per-user Flatpak installation, or in an installation listed in `/etc/flatpak/installations.d`. |
-| Connection | The user's permission for one client to use one provider's actions. |
+| Connection        | The user's permission for one client to use one provider's actions.                                                                      |
 
 [RFC 2119]: https://www.rfc-editor.org/rfc/rfc2119
 [RFC 8174]: https://www.rfc-editor.org/rfc/rfc8174
@@ -217,15 +217,15 @@ in [MCP revision 2025-11-25][mcp-tools]. This document defines the format, so
 later MCP revisions do not change it. The schema is
 [`schema/action.schema.json`](schema/action.schema.json).
 
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `name` | string | Yes | Identifier, unique within the provider. |
-| `title` | string | No | Human-readable name, such as "Send email". |
-| `description` | string | No | What the action does and when to use it. |
-| `inputSchema` | object | Yes | JSON Schema for the arguments. Its `type` MUST be `"object"`. |
-| `outputSchema` | object | No | JSON Schema for `structuredContent`. Its `type` MUST be `"object"`. |
-| `annotations` | object | No | Hints: `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. Not guarantees. |
-| `confirmation` | string | No | `"none"`, `"prompt"` or `"always"`. Defaults to `"always"` (Section 7). |
+| Field          | Type   | Required | Description                                                                                           |
+| -------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------- |
+| `name`         | string | Yes      | Identifier, unique within the provider.                                                               |
+| `title`        | string | No       | Human-readable name, such as "Send email".                                                            |
+| `description`  | string | No       | What the action does and when to use it.                                                              |
+| `inputSchema`  | object | Yes      | JSON Schema for the arguments. Its `type` MUST be `"object"`.                                         |
+| `outputSchema` | object | No       | JSON Schema for `structuredContent`. Its `type` MUST be `"object"`.                                   |
+| `annotations`  | object | No       | Hints: `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`. Not guarantees. |
+| `confirmation` | string | No       | `"none"`, `"prompt"` or `"always"`. Defaults to `"always"` (Section 7).                               |
 
 Providers SHOULD give every action a `title` and a `description`, and every
 argument a `description`, written to make sense to both clients and users.
@@ -247,7 +247,11 @@ Example:
   "inputSchema": {
     "type": "object",
     "properties": {
-      "to": { "type": "array", "items": { "type": "string" }, "description": "Recipient addresses." },
+      "to": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Recipient addresses."
+      },
       "subject": { "type": "string", "description": "Subject line." },
       "body": { "type": "string", "description": "Plain-text body." }
     },
@@ -387,10 +391,10 @@ nothing waiting.
 
 Every action has a confirmation level.
 
-| Level | Meaning |
-| --- | --- |
-| `none` | The client may call the action without asking the user. |
-| `prompt` | The provider recommends that the client ask the user first. Clients SHOULD do so. The broker does not check. |
+| Level    | Meaning                                                                                                          |
+| -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `none`   | The client may call the action without asking the user.                                                          |
+| `prompt` | The provider recommends that the client ask the user first. Clients SHOULD do so. The broker does not check.     |
 | `always` | The broker MUST get the user's approval through a call prompt before every call. The choice is never remembered. |
 
 When `confirmation` is absent, the level is `always`.
@@ -426,24 +430,24 @@ or which view is shown.
 
 ### 7.2 Examples
 
-| Application | Action | Level | Reason |
-| --- | --- | --- | --- |
-| Mail | `search_messages`, `read_message` | `none` | Read-only |
-| Mail | `archive_message`, `move_to_trash`, `create_draft` | `prompt` | Undoable change |
-| Mail | `send_email`, `reply`, `forward` | `always` | Reaches other people |
-| Mail | `empty_trash` | `always` | Permanent deletion |
-| Files | `list_folder`, `read_file` | `none` | Read-only |
-| Files | `move`, `rename`, `trash` | `prompt` | Undoable change |
-| Files | `delete_permanently` | `always` | Permanent deletion |
-| Files | `create_share_link` | `always` | Reaches other people |
-| Music | `now_playing`, `play`, `pause`, `next_track` | `none` | Read-only or transient |
-| Music | `add_to_playlist` | `prompt` | Undoable change |
-| Music | `buy_album` | `always` | Spends money |
-| Password manager | `list_items` | `none` | Read-only, names only |
-| Password manager | `reveal_password` | `always` | Reveals a secret |
-| Chat | `set_status` | `always` | Visible to others |
-| Terminal | `run_command` | `always` | Runs commands |
-| Browser | `open_url` | `always` | Sends data to a server |
+| Application      | Action                                             | Level    | Reason                 |
+| ---------------- | -------------------------------------------------- | -------- | ---------------------- |
+| Mail             | `search_messages`, `read_message`                  | `none`   | Read-only              |
+| Mail             | `archive_message`, `move_to_trash`, `create_draft` | `prompt` | Undoable change        |
+| Mail             | `send_email`, `reply`, `forward`                   | `always` | Reaches other people   |
+| Mail             | `empty_trash`                                      | `always` | Permanent deletion     |
+| Files            | `list_folder`, `read_file`                         | `none`   | Read-only              |
+| Files            | `move`, `rename`, `trash`                          | `prompt` | Undoable change        |
+| Files            | `delete_permanently`                               | `always` | Permanent deletion     |
+| Files            | `create_share_link`                                | `always` | Reaches other people   |
+| Music            | `now_playing`, `play`, `pause`, `next_track`       | `none`   | Read-only or transient |
+| Music            | `add_to_playlist`                                  | `prompt` | Undoable change        |
+| Music            | `buy_album`                                        | `always` | Spends money           |
+| Password manager | `list_items`                                       | `none`   | Read-only, names only  |
+| Password manager | `reveal_password`                                  | `always` | Reveals a secret       |
+| Chat             | `set_status`                                       | `always` | Visible to others      |
+| Terminal         | `run_command`                                      | `always` | Runs commands          |
+| Browser          | `open_url`                                         | `always` | Sends data to a server |
 
 ## 8. Prompts
 
@@ -563,11 +567,11 @@ running, and its result is discarded.
 
 `Finished` carries a status and a dictionary of results:
 
-| Status | Meaning | Results |
-| --- | --- | --- |
-| 0 | Success. | `app_id` for `RequestConnection`; `result`, the JSON result, for `Invoke`. A result MAY have `isError: true`. |
-| 1 | The user denied the request. | |
-| 2 | Anything else. | `reason`: `failed`, `not_running`, `prompt_unavailable` or `cancelled`. MAY include `error_message`. |
+| Status | Meaning                      | Results                                                                                                       |
+| ------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 0      | Success.                     | `app_id` for `RequestConnection`; `result`, the JSON result, for `Invoke`. A result MAY have `isError: true`. |
+| 1      | The user denied the request. |                                                                                                               |
+| 2      | Anything else.               | `reason`: `failed`, `not_running`, `prompt_unavailable` or `cancelled`. MAY include `error_message`.          |
 
 Once a call has been forwarded to the provider, `failed` and `cancelled` do
 not mean that the action did not run. Clients SHOULD NOT retry such a call
@@ -608,24 +612,24 @@ display and logging; providers rely on the broker for access control.
 
 ## 10. Limits
 
-| Item | Limit | When exceeded |
-| --- | --- | --- |
-| Call arguments, as sent by the client | 1 MiB of JSON | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`. |
-| `reason` | 256 characters | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`. |
-| Calls waiting for a prompt, per client | 8 | The broker rejects further `always` calls with `org.freedesktop.DBus.Error.LimitsExceeded`. |
-| Open requests, per client, `Invoke` and `RequestConnection` together | 64 | The broker rejects further requests with `org.freedesktop.DBus.Error.LimitsExceeded`. |
-| Open `RequestConnection` requests, per client | 1 | The broker rejects further ones with `org.freedesktop.DBus.Error.LimitsExceeded`. |
-| Call result | 1 MiB of JSON | The call ends with reason `failed`. |
-| A provider's action list | 4 MiB of JSON | The broker treats the provider as having no actions. |
+| Item                                                                 | Limit          | When exceeded                                                                               |
+| -------------------------------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------- |
+| Call arguments, as sent by the client                                | 1 MiB of JSON  | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`.                  |
+| `reason`                                                             | 256 characters | The broker rejects the call with `org.freedesktop.DBus.Error.InvalidArgs`.                  |
+| Calls waiting for a prompt, per client                               | 8              | The broker rejects further `always` calls with `org.freedesktop.DBus.Error.LimitsExceeded`. |
+| Open requests, per client, `Invoke` and `RequestConnection` together | 64             | The broker rejects further requests with `org.freedesktop.DBus.Error.LimitsExceeded`.       |
+| Open `RequestConnection` requests, per client                        | 1              | The broker rejects further ones with `org.freedesktop.DBus.Error.LimitsExceeded`.           |
+| Call result                                                          | 1 MiB of JSON  | The call ends with reason `failed`.                                                         |
+| A provider's action list                                             | 4 MiB of JSON  | The broker treats the provider as having no actions.                                        |
 
 ## 11. Interfaces
 
 The interfaces are defined, with their options and errors, in:
 
-| Interface | Implemented by | File |
-| --- | --- | --- |
-| `nz.blair.Verbs1` | The broker | [dbus/nz.blair.Verbs1.xml](dbus/nz.blair.Verbs1.xml) |
-| `nz.blair.VerbsProvider1` | Providers | [dbus/nz.blair.VerbsProvider1.xml](dbus/nz.blair.VerbsProvider1.xml) |
+| Interface                 | Implemented by | File                                                                 |
+| ------------------------- | -------------- | -------------------------------------------------------------------- |
+| `nz.blair.Verbs1`         | The broker     | [dbus/nz.blair.Verbs1.xml](dbus/nz.blair.Verbs1.xml)                 |
+| `nz.blair.VerbsProvider1` | Providers      | [dbus/nz.blair.VerbsProvider1.xml](dbus/nz.blair.VerbsProvider1.xml) |
 
 Both use only standard `org.freedesktop.DBus.Error` errors.
 

@@ -13,17 +13,17 @@ Status: early exploration, nothing is stable.
 
 ## Layout
 
-| Path | Contents |
-| --- | --- |
-| `spec/` | The Verbs specification, rationale, D-Bus interfaces and action JSON Schema |
-| `GLOSSARY.md` | The words this project uses, and the ones to avoid |
+| Path          | Contents                                                                    |
+| ------------- | --------------------------------------------------------------------------- |
+| `spec/`       | The Verbs specification, rationale, D-Bus interfaces and action JSON Schema |
+| `GLOSSARY.md` | The words this project uses, and the ones to avoid                          |
 
 Planned:
 
-| Path | Contents |
-| --- | --- |
-| `broker/` | The Verbs broker, in Rust, on the bus name `nz.blair.Verbs`, with its prompt and settings windows |
-| `packages/verbs/` | TypeScript library for providers and clients, which also owns the app ID bus name for Electron apps |
-| `packages/cli/` | `verbs` command for scripts and testing, which handles request IDs and signals |
-| `packages/mcp-bridge/` | MCP server that exposes Verbs actions to MCP clients such as Claude Desktop. Will hold the MCP mapping |
-| `examples/electron-demo/` | Electron demo application that exposes actions |
+| Path                      | Contents                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `broker/`                 | The Verbs broker, in Rust, on the bus name `nz.blair.Verbs`, with its prompt and settings windows      |
+| `packages/verbs/`         | TypeScript library for providers and clients, which also owns the app ID bus name for Electron apps    |
+| `packages/cli/`           | `verbs` command for scripts and testing, which handles request IDs and signals                         |
+| `packages/mcp-bridge/`    | MCP server that exposes Verbs actions to MCP clients such as Claude Desktop. Will hold the MCP mapping |
+| `examples/electron-demo/` | Electron demo application that exposes actions                                                         |

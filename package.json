@@ -9,8 +9,8 @@
     "oxlint": "1.98.0"
   },
   "scripts": {
-    "format": "bun fmt --no-script packages",
+    "format": "bun fmt --no-script .",
     "lint": "oxlint packages",
-    "check": "bun fmt --no-script --check packages && oxlint --deny-warnings packages && bunx tsc --noEmit -p packages/verbs"
+    "check": "bun fmt --no-script --check . && oxlint --deny-warnings packages && bunx tsc --noEmit -p packages/verbs"
   }
 }

@@ -3,10 +3,7 @@
   "title": "Verbs action definition",
   "description": "A Verbs action definition, as returned by ListActions. Derived from the MCP Tool definition in revision 2025-11-25, with an added confirmation field. Verbs 0.1 (draft). See spec/verbs.md, section 5.",
   "type": "object",
-  "required": [
-    "name",
-    "inputSchema"
-  ],
+  "required": ["name", "inputSchema"],
   "properties": {
     "name": {
       "type": "string",
@@ -27,9 +24,7 @@
     "inputSchema": {
       "type": "object",
       "description": "JSON Schema for the call arguments, with type object. MUST use JSON Schema 2020-12. Providers validate arguments against it.",
-      "required": [
-        "type"
-      ],
+      "required": ["type"],
       "properties": {
         "type": {
           "const": "object"
@@ -42,9 +37,7 @@
     "outputSchema": {
       "type": "object",
       "description": "JSON Schema for structuredContent in the result, with type object. MUST use JSON Schema 2020-12.",
-      "required": [
-        "type"
-      ],
+      "required": ["type"],
       "properties": {
         "type": {
           "const": "object"
@@ -76,11 +69,7 @@
       }
     },
     "confirmation": {
-      "enum": [
-        "none",
-        "prompt",
-        "always"
-      ],
+      "enum": ["none", "prompt", "always"],
       "default": "always",
       "description": "Who must confirm each call: nobody (none), the client as recommended by the provider (prompt) or the broker (always). Defaults to always. See spec/verbs.md, section 7."
     },
