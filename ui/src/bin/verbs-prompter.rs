@@ -11,6 +11,7 @@ fn exit_when_stdin_closes() {
 }
 
 fn main() -> ExitCode {
+    glib::set_prgname(Some("nz.blair.VerbsPrompter"));
     let mut line = String::new();
     let _ = std::io::stdin().lock().read_line(&mut line);
     let Ok(request) = serde_json::from_str::<PromptRequest>(&line) else {
