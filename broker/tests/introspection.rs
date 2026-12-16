@@ -70,7 +70,7 @@ async fn exported_interface_matches_spec() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/dbus/nz.blair.Verbs1.xml");
     let spec_xml = std::fs::read_to_string(spec_path).unwrap();
     let want = shape(&spec_xml, IFACE);
-    assert_eq!(want.methods.len(), 8);
+    assert_eq!(want.methods.len(), 9);
     assert_eq!(want.signals.len(), 3);
     assert_eq!(want.properties.len(), 1);
 

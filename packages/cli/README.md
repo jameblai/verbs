@@ -20,6 +20,7 @@ verbs --app-id org.example.Script disconnect org.example.Mail
 | `disconnect <app-id>`                        | Removes the connection                                                   |
 | `actions <app-id>`                           | Lists approved actions: name, confirmation level, title and description  |
 | `call <app-id> <action> [JSON \| --arg ...]` | Calls an action and prints its result. Takes `--reason TEXT`             |
+| `settings`                                   | Shows the broker's settings window, where the user removes connections   |
 
 Arguments to `call` are a JSON object, passed on as written, or built from
 `--arg key=value` (a string) and `--arg key:=JSON` (any JSON value).

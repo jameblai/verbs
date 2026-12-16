@@ -21,8 +21,8 @@ From the repository root, on a Linux desktop session:
 
 ```sh
 bun install
-cargo build --manifest-path broker/Cargo.toml
-broker/target/debug/verbs-broker              # in a terminal of its own: it asks the user there
+cargo build
+target/debug/verbs-broker              # shows prompt windows; --prompter tty asks in its terminal
 bun run --cwd examples/notes install-desktop  # writes ~/.local/share/applications/nz.blair.VerbsNotes.desktop
 bun run --cwd examples/notes start            # builds and opens the window
 ```

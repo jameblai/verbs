@@ -7,6 +7,7 @@ import { callArguments } from "./call-arguments.ts";
 export type Command =
   | { readonly kind: "help" }
   | { readonly kind: "apps" }
+  | { readonly kind: "settings" }
   | {
       readonly kind: "connect";
       readonly appId: string;
@@ -39,6 +40,7 @@ Commands:
   actions <app-id>                        List the approved actions of a provider
   call <app-id> <action> [JSON | --arg key=value | --arg key:=JSON ...] [--reason TEXT]
                                           Call an action and print its result
+  settings                                Show the broker's settings window
 
 Options:
   --app-id ID   The app ID to call the broker as
@@ -94,6 +96,7 @@ function parseCommand(
     return usage("--reason is only for connect and call");
   switch (kind) {
     case "apps":
+    case "settings":
       return rest.length === 0 ? ok({ kind }) : unexpected(rest);
     case "connect":
     case "disconnect":

@@ -163,6 +163,9 @@ export type ListAppsError = BrokerFailure | AccessDenied;
 /** Failures of {@link Client.disconnect}. */
 export type DisconnectError = BrokerFailure | AccessDenied | InvalidAppId;
 
+/** Failures of {@link Client.openSettings}. */
+export type OpenSettingsError = BrokerFailure | AccessDenied;
+
 /** Failures of {@link Client.listActions}. */
 export type ListActionsError = BrokerFailure | AccessDenied | InvalidAppId;
 
@@ -212,6 +215,12 @@ export interface Client extends AsyncDisposable {
    * @param appId - The provider's app ID.
    */
   disconnect(appId: string): Promise<Result<void, DisconnectError>>;
+  /**
+   * Asks the broker to show its settings window, where the user sees and
+   * removes connections, or to bring it forward if it is open. Clients
+   * without an app ID may call it too.
+   */
+  openSettings(): Promise<Result<void, OpenSettingsError>>;
   /**
    * Lists the approved action definitions of a connected provider; empty
    * while it is not running.
@@ -616,6 +625,11 @@ class ClientImpl extends EventEmitter implements Client {
     const parsed = parseAppId(appId);
     if (!parsed.success) return parsed;
     const reply = await this.#call("Disconnect", "s", [parsed.data], "");
+    return reply.success ? ok() : err(withoutRequestErrors(reply.error));
+  }
+
+  async openSettings(): Promise<Result<void, OpenSettingsError>> {
+    const reply = await this.#call("OpenSettings", "", [], "");
     return reply.success ? ok() : err(withoutRequestErrors(reply.error));
   }
 

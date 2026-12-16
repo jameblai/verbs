@@ -2,6 +2,7 @@ mod exported;
 mod interface;
 mod providers;
 mod requests;
+mod settings;
 
 use crate::actions::Action;
 use crate::desktop::{DesktopIndex, Paths};
@@ -16,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
+use verbs_ui_protocol::SettingsUpdate;
 use zbus::names::BusName;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, fdo};
@@ -39,6 +41,8 @@ pub struct Config {
     /// After the user denies a prompt, the client's next prompt waits this long.
     pub deny_cooldown: Duration,
     pub desktop_rescan_interval: Duration,
+    /// The `verbs-settings` program that `OpenSettings` starts.
+    pub settings_helper: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -139,6 +143,7 @@ struct State {
     providers: HashMap<String, RunningProvider>,
     prompts_by_client: HashMap<ClientKey, ClientPrompts>,
     serial: u64,
+    settings_window: Option<tokio::sync::mpsc::UnboundedSender<SettingsUpdate>>,
 }
 
 impl State {
@@ -177,6 +182,7 @@ impl Broker {
                 providers: HashMap::new(),
                 prompts_by_client: HashMap::new(),
                 serial: 0,
+                settings_window: None,
             }),
             shutdown: CancellationToken::new(),
             provider_owner_change_lock: tokio::sync::Mutex::new(()),

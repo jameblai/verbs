@@ -15,8 +15,9 @@
       Clients MUST ignore signals that do not come from the current unique
       owner of ``nz.blair.Verbs``.
 
-      The broker MUST reject every method except ``SetName`` and
-      ``NotifyActionsChanged`` from a caller with an empty app ID with
+      The broker MUST reject every method except ``SetName``,
+      ``OpenSettings`` and ``NotifyActionsChanged`` from a caller with an
+      empty app ID with
       ``org.freedesktop.DBus.Error.AccessDenied``.
       Property reads and the standard ``org.freedesktop.DBus.Properties``,
       ``Introspectable`` and ``Peer`` interfaces are exempt.
@@ -220,6 +221,16 @@
         ID may call it.
     -->
     <method name="NotifyActionsChanged"/>
+
+    <!--
+        OpenSettings:
+
+        Shows the broker's settings window, where the user can see and remove
+        connections (Section 6.3). Any caller may call it, including one with
+        an empty app ID. While the window is open, further calls bring it
+        forward instead of opening another.
+    -->
+    <method name="OpenSettings"/>
 
     <!--
         Finished:

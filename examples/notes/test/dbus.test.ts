@@ -18,7 +18,7 @@ const describeDBus =
 
 const BROKER =
   process.env["VERBS_BROKER"] ??
-  join(import.meta.dir, "../../../broker/target/debug/verbs-broker");
+  join(import.meta.dir, "../../../target/debug/verbs-broker");
 
 const until = async (condition: () => Promise<boolean>): Promise<void> => {
   const end = Date.now() + 10_000;

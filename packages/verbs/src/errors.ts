@@ -6,7 +6,8 @@ export type BrokerMethod =
   | "Disconnect"
   | "ListActions"
   | "Invoke"
-  | "Cancel";
+  | "Cancel"
+  | "OpenSettings";
 
 /** A broker method that starts a request ended by a `Finished` signal (Section 9.1). */
 export type RequestMethod = "RequestConnection" | "Invoke";

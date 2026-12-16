@@ -365,6 +365,23 @@ describeDBus("client", () => {
     expect(broker.calls.at(-1)!.body).toEqual(["org.example.Mail"]);
   });
 
+  test("openSettings calls OpenSettings, also without an app ID, and returns the broker's refusal", async () => {
+    expect(await client.openSettings()).toEqual(ok());
+    expect(broker.calls.at(-1)!.member).toBe("OpenSettings");
+    await using anonymous = await connectClient();
+    expect(await anonymous.openSettings()).toEqual(ok());
+    expect(broker.calls.map((c) => c.member).slice(-2)).toEqual([
+      "OpenSettings",
+      "OpenSettings",
+    ]);
+    broker.handlers["OpenSettings"] = (msg, br) =>
+      br.error(msg, "org.freedesktop.DBus.Error.Failed", "no display");
+    expect(unwrapErr(await client.openSettings())).toMatchObject({
+      _tag: "BrokerError",
+      method: "OpenSettings",
+    });
+  });
+
   test("emits ActionsChanged and ConnectionChanged from the broker only", async () => {
     const events: unknown[] = [];
     client.on("actionsChanged", (id) => events.push(["actions", id]));

@@ -1,30 +1,11 @@
 use crate::json::{self, Mode, Node, Value};
-use serde::{Deserialize, Serialize};
+pub use verbs_ui_protocol::Level;
 
-/// Confirmation level, ordered from least to most strict.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Level {
-    None,
-    Prompt,
-    Always,
-}
-
-impl Level {
-    pub fn from_confirmation(v: Option<&Node>) -> Level {
-        match v.and_then(Node::as_str) {
-            Some("none") => Level::None,
-            Some("prompt") => Level::Prompt,
-            _ => Level::Always,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Level::None => "none",
-            Level::Prompt => "prompt",
-            Level::Always => "always",
-        }
+fn level_from_confirmation(v: Option<&Node>) -> Level {
+    match v.and_then(Node::as_str) {
+        Some("none") => Level::None,
+        Some("prompt") => Level::Prompt,
+        _ => Level::Always,
     }
 }
 
@@ -82,7 +63,7 @@ pub fn parse_action_list(text: &str) -> Vec<Action> {
         };
         candidates.push(Action {
             name: name.to_string(),
-            level: Level::from_confirmation(item.get("confirmation")),
+            level: level_from_confirmation(item.get("confirmation")),
             raw: text[item.start..item.end].to_string(),
             display_name: title.unwrap_or(name).to_string(),
             description: item

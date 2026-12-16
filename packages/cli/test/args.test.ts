@@ -30,6 +30,10 @@ test("global options go anywhere", () => {
   });
 });
 
+test("settings takes no arguments", () => {
+  expect(command("settings")).toEqual({ kind: "settings" });
+});
+
 test("commands with an app ID", () => {
   expect(command("connect", "org.example.App", "--reason", "to sync")).toEqual({
     kind: "connect",
@@ -88,6 +92,7 @@ test("usage errors", () => {
   expect(usageError()).toBe("missing command");
   expect(usageError("frobnicate")).toBe("unknown command: frobnicate");
   expect(usageError("apps", "extra")).toBe("unexpected argument: extra");
+  expect(usageError("settings", "extra")).toBe("unexpected argument: extra");
   expect(usageError("connect")).toBe("connect needs <app-id>");
   expect(usageError("actions", "a.b", "c")).toBe("unexpected argument: c");
   expect(usageError("call", "a.b")).toBe("call needs <app-id> <action>");

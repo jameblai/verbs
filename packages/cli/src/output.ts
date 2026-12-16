@@ -40,6 +40,8 @@ function jsonOf(outcome: Outcome) {
       return outcome.connection;
     case "disconnect":
       return { appId: outcome.appId };
+    case "settings":
+      return {};
     case "actions":
       return outcome.actions;
     case "call":
@@ -54,6 +56,7 @@ function textOf(outcome: Outcome): string {
     case "connect":
       return outcome.connection.appId;
     case "disconnect":
+    case "settings":
       return "";
     case "actions":
       return outcome.actions.map(actionText).join("\n");

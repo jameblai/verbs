@@ -9,8 +9,8 @@
     "oxlint": "1.98.0"
   },
   "scripts": {
-    "format": "bun fmt --no-script . && cargo fmt --manifest-path broker/Cargo.toml",
+    "format": "bun fmt --no-script . && cargo fmt --all",
     "lint": "oxlint packages",
-    "check": "bun fmt --no-script --check . && cargo fmt --check --manifest-path broker/Cargo.toml && oxlint --deny-warnings packages examples && bunx tsc --noEmit -p packages/verbs && bunx tsc --noEmit -p packages/cli && bunx tsc -p packages/mcp-bridge && bunx tsc --noEmit -p examples/notes"
+    "check": "bun fmt --no-script --check . && cargo fmt --all --check && oxlint --deny-warnings packages examples && bunx tsc --noEmit -p packages/verbs && bunx tsc --noEmit -p packages/cli && bunx tsc -p packages/mcp-bridge && bunx tsc --noEmit -p examples/notes"
   }
 }

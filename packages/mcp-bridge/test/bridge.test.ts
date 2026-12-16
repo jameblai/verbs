@@ -21,7 +21,7 @@ const describeDBus =
 
 const BROKER =
   process.env["VERBS_BROKER"] ??
-  join(import.meta.dir, "../../../broker/target/debug/verbs-broker");
+  join(import.meta.dir, "../../../target/debug/verbs-broker");
 const NOTES = "org.example.Notes";
 const tool = (action: string) => `org_example_Notes__${action}`;
 

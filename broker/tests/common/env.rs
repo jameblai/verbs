@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use verbs_broker::desktop::Paths;
-use verbs_broker::prompt::Answer;
+use verbs_broker::prompt::{Answer, Prompter, prompter_from_flag};
 use verbs_broker::{Broker, Config};
 use zbus::Connection;
 
@@ -11,6 +11,8 @@ pub struct Env {
     pub dir: tempfile::TempDir,
     pub prompter: Arc<ScriptedPrompter>,
     pub deny_cooldown: Duration,
+    /// Prompt with the `verbs-prompter` in [`Env::bin_dir`] instead of [`Env::prompter`].
+    pub gui: bool,
     pub broker: Option<Broker>,
 }
 
@@ -19,10 +21,12 @@ impl Env {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("data/applications")).unwrap();
         std::fs::create_dir_all(dir.path().join("flatpak/app")).unwrap();
+        std::fs::create_dir_all(dir.path().join("bin")).unwrap();
         Env {
             dir,
             prompter: ScriptedPrompter::new(answer),
             deny_cooldown: Duration::ZERO,
+            gui: false,
             broker: None,
         }
     }
@@ -38,6 +42,18 @@ impl Env {
 
     pub fn state_dir(&self) -> PathBuf {
         self.dir.path().join("state")
+    }
+
+    pub fn bin_dir(&self) -> PathBuf {
+        self.dir.path().join("bin")
+    }
+
+    /// Writes a shell script named `name` into [`Env::bin_dir`].
+    pub fn add_helper(&self, name: &str, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let path = self.bin_dir().join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     pub fn add_desktop_file(&self, app_id: &str, name: &str, provider: bool) {
@@ -93,12 +109,18 @@ impl Env {
     }
 
     pub async fn start(&mut self) {
+        let prompter: Arc<dyn Prompter> = if self.gui {
+            prompter_from_flag("gui", &self.bin_dir()).unwrap()
+        } else {
+            self.prompter.clone()
+        };
         let cfg = Config {
             paths: self.paths(),
             state_dir: self.state_dir(),
-            prompter: self.prompter.clone(),
+            prompter,
             deny_cooldown: self.deny_cooldown,
             desktop_rescan_interval: Duration::from_millis(100),
+            settings_helper: self.bin_dir().join("verbs-settings"),
         };
         let conn = Connection::session().await.unwrap();
         self.broker = Some(Broker::start(conn, cfg).await.expect("broker starts"));

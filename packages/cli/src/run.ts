@@ -15,6 +15,7 @@ import { err, ok, type Result } from "./result.ts";
 /** What a command produced. */
 export type Outcome =
   | { readonly kind: "apps"; readonly apps: readonly AppInfo[] }
+  | { readonly kind: "settings" }
   | { readonly kind: "connect"; readonly connection: Connection }
   | { readonly kind: "disconnect"; readonly appId: string }
   | { readonly kind: "actions"; readonly actions: readonly ActionDefinition[] }
@@ -55,6 +56,10 @@ async function runWith(
       return map(await interruptible(signal, client.listApps()), (apps) => ({
         kind: "apps",
         apps,
+      }));
+    case "settings":
+      return map(await interruptible(signal, client.openSettings()), () => ({
+        kind: "settings",
       }));
     case "connect":
       return map(

@@ -74,5 +74,5 @@ bun test                # unit tests
 bun run test:dbus       # also the end-to-end test, on a private bus
 ```
 
-The end-to-end test needs a built broker at `broker/target/debug/verbs-broker`,
+The end-to-end test needs a built broker at `target/debug/verbs-broker`,
 or `VERBS_BROKER` set to one.

@@ -128,9 +128,9 @@ for the app ID of an installed Flatpak. No desktop file is needed. A second
 `org.freedesktop.DBus.Error.AccessDenied`.
 
 The broker MUST reject every method from a caller with an empty app ID with
-`org.freedesktop.DBus.Error.AccessDenied`, except `SetName` and
-`NotifyActionsChanged`, which is authorised by bus-name ownership
-(Section 4.3). Property reads
+`org.freedesktop.DBus.Error.AccessDenied`, except `SetName`,
+`OpenSettings`, and `NotifyActionsChanged`, which is authorised by bus-name
+ownership (Section 4.3). Property reads
 and the standard `org.freedesktop.DBus.Properties`, `Introspectable` and
 `Peer` interfaces are exempt from this rule and from the rule that `SetName`
 comes first.
@@ -377,6 +377,9 @@ change what an approved action does without asking again.
 A client can drop a connection with `Disconnect`. The broker MUST let the user
 see every connection and revoke it, for example in a settings window, and MUST
 apply revocations immediately, sending `ConnectionChanged` to the client.
+`OpenSettings` asks the broker to show its settings window. It only shows the
+window, so any caller may use it; while the window is open, further calls
+bring it forward rather than opening another.
 
 ### 6.4 Listing
 

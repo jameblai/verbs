@@ -1,10 +1,14 @@
-use crate::actions::Level;
+use crate::gui_prompter::GuiPrompter;
 use crate::json::{quoted, visible};
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
+pub use verbs_ui_protocol::{
+    CallPrompt, ChooserPrompt, ConnectionPrompt, NotRunningPrompt, PromptArgument, ProviderChoice,
+};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -25,53 +29,6 @@ pub enum Choice {
     Picked(String),
     Cancelled,
     Unavailable,
-}
-
-#[derive(Debug, Clone)]
-pub struct ProviderChoice {
-    pub app_id: String,
-    pub name: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct ChooserPrompt {
-    pub client_name: String,
-    pub providers: Vec<ProviderChoice>,
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct ConnectionPrompt {
-    pub client_name: String,
-    pub provider_name: String,
-    pub provider_app_id: String,
-    pub actions: Vec<(Level, String)>,
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct PromptArgument {
-    pub name: String,
-    /// The value, numbers exactly as written, with control, format and
-    /// line or paragraph separator characters escaped.
-    pub value: String,
-    pub declared: bool,
-}
-
-#[derive(Debug, Clone)]
-pub struct CallPrompt {
-    pub client_name: String,
-    pub provider_name: String,
-    pub action_name: String,
-    pub description: Option<String>,
-    pub arguments: Vec<PromptArgument>,
-    pub reason: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct NotRunningPrompt {
-    pub client_name: String,
-    pub provider_name: String,
 }
 
 /// A prompt is closed by dropping its future.
@@ -163,106 +120,52 @@ fn quoted_block(out: &mut String, text: &str, columns: usize) {
     }
 }
 
-fn says(out: &mut String, client: &str, reason: &Option<String>, columns: usize) {
+fn says(out: &mut String, client_name: &str, reason: &Option<String>, columns: usize) {
     if let Some(r) = reason {
-        out.push_str(&format!("\n{client} says:\n"));
+        out.push_str(&format!("\n{}\n", verbs_ui_protocol::says(client_name)));
         quoted_block(out, r, columns);
     }
 }
 
 pub fn chooser_text(p: &ChooserPrompt, columns: usize) -> String {
-    let client = visible(&p.client_name, false);
     let mut s = String::new();
-    wrapped(
-        &mut s,
-        "",
-        "  ",
-        &format!("Which app should {client} use?"),
-        columns,
-    );
+    wrapped(&mut s, "", "  ", &p.question(), columns);
     if p.providers.is_empty() {
         s.push_str("  No apps with actions are running.\n");
     }
     for (i, pr) in p.providers.iter().enumerate() {
-        let name = visible(&pr.name, false);
-        let shared = p.providers.iter().filter(|o| o.name == pr.name).count() > 1;
-        let id = if shared {
+        let id = if p.shares_name(pr) {
             format!(" ({})", visible(&pr.app_id, false))
         } else {
             String::new()
         };
-        wrapped(
-            &mut s,
-            "  ",
-            "     ",
-            &format!("{}. {name}{id}", i + 1),
-            columns,
-        );
+        let line = format!("{}. {}{id}", i + 1, visible(&pr.name, false));
+        wrapped(&mut s, "  ", "     ", &line, columns);
     }
-    says(&mut s, &client, &p.reason, columns);
+    says(&mut s, &p.client_name, &p.reason, columns);
     s
 }
 
 pub fn connection_text(p: &ConnectionPrompt, columns: usize) -> String {
-    let client = visible(&p.client_name, false);
-    let provider = visible(&p.provider_name, false);
     let mut s = String::new();
-    wrapped(
-        &mut s,
-        "",
-        "  ",
-        &format!("Allow {client} to use {provider}?"),
-        columns,
-    );
-    wrapped(
-        &mut s,
-        "  ",
-        "  ",
-        &format!("({})", visible(&p.provider_app_id, false)),
-        columns,
-    );
-    let groups = [
-        (Level::None, "Without asking you:".to_string()),
-        (
-            Level::Prompt,
-            format!("{provider} asks {client} to check with you before:"),
-        ),
-        (Level::Always, "Asks you every time:".to_string()),
-    ];
-    for (level, heading) in groups {
-        let names: Vec<String> = p
-            .actions
-            .iter()
-            .filter(|(l, _)| *l == level)
-            .map(|(_, n)| visible(n, false))
-            .collect();
-        if !names.is_empty() {
-            s.push('\n');
-            wrapped(&mut s, "", "  ", &heading, columns);
-            wrapped(&mut s, "  ", "  ", &names.join(", "), columns);
-        }
+    wrapped(&mut s, "", "  ", &p.question(), columns);
+    let app_id = format!("({})", visible(&p.provider_app_id, false));
+    wrapped(&mut s, "  ", "  ", &app_id, columns);
+    for g in p.level_groups() {
+        s.push('\n');
+        wrapped(&mut s, "", "  ", &g.heading, columns);
+        wrapped(&mut s, "  ", "  ", &g.names.join(", "), columns);
     }
     if p.actions.is_empty() {
-        s.push_str(&format!("\n{provider} offers no actions right now.\n"));
+        s.push_str(&format!("\n{}\n", p.no_actions()));
     }
-    says(&mut s, &client, &p.reason, columns);
+    says(&mut s, &p.client_name, &p.reason, columns);
     s
 }
 
 pub fn call_text(p: &CallPrompt, columns: usize) -> String {
-    let client = visible(&p.client_name, false);
-    let provider = visible(&p.provider_name, false);
     let mut s = String::new();
-    wrapped(
-        &mut s,
-        "",
-        "  ",
-        &format!(
-            "Allow {client} to use \"{}\" in {provider}?",
-            visible(&p.action_name, false)
-        ),
-        columns,
-    );
+    wrapped(&mut s, "", "  ", &p.question(), columns);
     if let Some(d) = &p.description {
         s.push('\n');
         quoted_block(&mut s, d, columns);
@@ -274,28 +177,18 @@ pub fn call_text(p: &CallPrompt, columns: usize) -> String {
         let mark = if a.declared {
             String::new()
         } else {
-            format!("   (not expected by {provider})")
+            format!("   {}", p.undeclared())
         };
-        wrapped(
-            &mut s,
-            "  ",
-            "      ",
-            &format!("{}: {}{mark}", quoted(&a.name), a.value),
-            columns,
-        );
+        let line = format!("{}: {}{mark}", quoted(&a.name), a.value);
+        wrapped(&mut s, "  ", "      ", &line, columns);
     }
-    says(&mut s, &client, &p.reason, columns);
+    says(&mut s, &p.client_name, &p.reason, columns);
     s
 }
 
 pub fn not_running_text(p: &NotRunningPrompt) -> String {
-    let client = visible(&p.client_name, false);
-    let provider = visible(&p.provider_name, false);
-    format!(
-        "{client} wants to use {provider}, which is not open.\nOpen {provider}, then ask {client} again.\n"
-    )
+    format!("{}\n", p.message())
 }
-
 struct TtyPrompter {
     one_prompt_at_a_time: tokio::sync::Mutex<Option<UnboundedReceiver<(Instant, String)>>>,
 }
@@ -455,8 +348,12 @@ impl Prompter for TtyPrompter {
     }
 }
 
-pub fn prompter_from_flag(name: &str) -> Option<Arc<dyn Prompter>> {
+/// The prompter named by `--prompter`; `gui` runs `verbs-prompter` from `helper_dir`.
+pub fn prompter_from_flag(name: &str, helper_dir: &Path) -> Option<Arc<dyn Prompter>> {
     match name {
+        "gui" => Some(Arc::new(GuiPrompter {
+            program: helper_dir.join("verbs-prompter"),
+        })),
         "tty" => Some(Arc::new(TtyPrompter {
             one_prompt_at_a_time: Default::default(),
         })),
@@ -473,6 +370,7 @@ pub fn prompter_from_flag(name: &str) -> Option<Arc<dyn Prompter>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::Level;
 
     #[test]
     fn call_text_parts() {
@@ -520,6 +418,7 @@ mod tests {
                     (Level::Always, "Send email".into()),
                 ],
                 reason: None,
+                activation_token: None,
             },
             80,
         );
@@ -628,6 +527,7 @@ mod tests {
                 provider_app_id: "org.p".into(),
                 actions: vec![],
                 reason: None,
+                activation_token: None,
             })
             .await;
         assert_eq!(r, Answer::Unavailable);

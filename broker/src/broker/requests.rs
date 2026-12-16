@@ -66,6 +66,7 @@ impl Inner {
         key: &ClientKey,
         app_id: &str,
         reason: Option<String>,
+        activation_token: Option<String>,
         prompt_open: &AtomicBool,
     ) -> Outcome {
         let client_name = self.display_name(&key.app_id);
@@ -151,6 +152,7 @@ impl Inner {
                 .map(|a| (a.level, a.display_name.clone()))
                 .collect(),
             reason,
+            activation_token,
         };
         let answer = tokio::select! {
             _ = owner_gone.cancelled() => return Outcome::failed(APP_QUIT),
@@ -196,6 +198,7 @@ impl Inner {
             c.approve(shown);
             let changed = c.visible(&current).into_iter().ne(before.iter());
             st.store.save_or_log();
+            Self::settings_changed(&st);
             (created, changed, Self::peers_of(&st, key))
         };
         if created {

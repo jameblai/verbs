@@ -85,6 +85,18 @@ describeDBus("verbs", () => {
       });
     });
 
+    test("settings opens the settings window, also without an app ID", async () => {
+      expect(await verbs(["settings"])).toEqual({
+        code: 0,
+        stdout: "",
+        stderr: "",
+      });
+      const end = Date.now() + 5000;
+      while (broker.settingsInput() === "" && Date.now() < end)
+        await Bun.sleep(20);
+      expect(broker.settingsInput()).toStartWith('{"connections":[');
+    });
+
     test("call before connecting is denied", async () => {
       expect((await verbs([...SCRIPT, "call", HELLO, "greet"])).code).toBe(5);
     });

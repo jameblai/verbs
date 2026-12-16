@@ -1,5 +1,12 @@
 import { describe } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connectClient, desktopEntry } from "@verbs/verbs";
@@ -10,11 +17,13 @@ export const describeDBus =
 
 const brokerPath =
   process.env["VERBS_BROKER"] ??
-  resolve(import.meta.dir, "../../../broker/target/debug/verbs-broker");
+  resolve(import.meta.dir, "../../../target/debug/verbs-broker");
 const mainPath = resolve(import.meta.dir, "../src/main.ts");
 
 /** A real broker on the test bus that answers every prompt the same way. */
 export interface Broker {
+  /** What the broker sent its settings window, a fake that only records it. */
+  settingsInput(): string;
   stop(): Promise<void>;
 }
 
@@ -25,13 +34,25 @@ export async function startBroker(
 ): Promise<Broker> {
   const dir = mkdtempSync(join(tmpdir(), "verbs-cli-"));
   mkdirSync(join(dir, "data/applications"), { recursive: true });
+  mkdirSync(join(dir, "bin"));
+  const settings = join(dir, "bin/verbs-settings");
+  writeFileSync(settings, `#!/bin/sh\ncat >> "$0.log"\n`);
+  chmodSync(settings, 0o755);
   for (const { appId, name } of providers)
     writeFileSync(
       join(dir, `data/applications/${appId}.desktop`),
       desktopEntry({ appId, name, exec: ["true"] }),
     );
   const broker = Bun.spawn(
-    [brokerPath, "--prompter", prompter, "--state-dir", join(dir, "state")],
+    [
+      brokerPath,
+      "--prompter",
+      prompter,
+      "--state-dir",
+      join(dir, "state"),
+      "--helper-dir",
+      join(dir, "bin"),
+    ],
     {
       env: {
         ...process.env,
@@ -46,6 +67,13 @@ export async function startBroker(
   );
   await waitForBroker();
   return {
+    settingsInput() {
+      try {
+        return readFileSync(`${settings}.log`, "utf8");
+      } catch {
+        return "";
+      }
+    },
     async stop() {
       broker.kill("SIGTERM");
       await broker.exited;

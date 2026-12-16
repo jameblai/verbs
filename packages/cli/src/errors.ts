@@ -1,6 +1,7 @@
 import type {
   ConnectClientError,
   DisconnectError,
+  OpenSettingsError,
   InvokeError,
   ListActionsError,
   ListAppsError,
@@ -30,6 +31,7 @@ export type CliError =
   | ConnectClientError
   | ListAppsError
   | DisconnectError
+  | OpenSettingsError
   | ListActionsError
   | RequestConnectionError
   | InvokeError;

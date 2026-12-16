@@ -30,6 +30,7 @@ export {
   type Connection,
   type ConnectClientError,
   type DisconnectError,
+  type OpenSettingsError,
   type InvokeError,
   type InvokeOptions,
   type ListActionsError,

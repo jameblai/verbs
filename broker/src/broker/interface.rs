@@ -189,7 +189,7 @@ impl VerbsInterface {
         let i = self.inner.clone();
         let key = i.caller_with_app_id(&sender).await?;
         let reason = reason_option(&options)?;
-        string_option(&options, "activation_token")?;
+        let token = string_option(&options, "activation_token")?;
         let (serial, cancel, prompt_open) = {
             let mut st = i.state.lock().unwrap();
             check_request_id_free(&st, &sender, &request_id)?;
@@ -205,23 +205,17 @@ impl VerbsInterface {
         };
         let run = {
             let i = i.clone();
-            async move { i.run_connection(&key, &app_id, reason, &prompt_open).await }
+            async move {
+                i.run_connection(&key, &app_id, reason, token, &prompt_open)
+                    .await
+            }
         };
         Ok(spawn_request(i, sender, request_id, serial, cancel, run))
     }
 
     async fn disconnect(&self, #[zbus(header)] hdr: Header<'_>, app_id: String) -> fdo::Result<()> {
-        let i = &self.inner;
-        let key = i.caller_with_app_id(&sender_of(&hdr)?).await?;
-        let dests = {
-            let mut st = i.state.lock().unwrap();
-            if !st.store.remove(&key, &app_id) {
-                return Ok(());
-            }
-            st.store.save_or_log();
-            Inner::peers_of(&st, &key)
-        };
-        i.emit_connection_changed(&dests, &app_id, false).await;
+        let key = self.inner.caller_with_app_id(&sender_of(&hdr)?).await?;
+        self.inner.remove_connection(&key, &app_id).await;
         Ok(())
     }
 
@@ -411,6 +405,17 @@ impl VerbsInterface {
         Ok(())
     }
 
+    async fn open_settings(&self, #[zbus(header)] hdr: Header<'_>) -> fdo::Result<()> {
+        let sender = sender_of(&hdr)?;
+        self.inner.ensure_peer(&sender).await;
+        if let Some(p) = self.inner.state.lock().unwrap().peers.get_mut(&sender) {
+            p.set_name_allowed = false;
+        }
+        self.inner
+            .open_settings()
+            .map_err(|e| fdo::Error::Failed(format!("cannot show the settings window: {e}")))
+    }
+
     #[zbus(signal)]
     pub(super) async fn finished(
         emitter: &SignalEmitter<'_>,
@@ -455,6 +460,7 @@ mod tests {
             providers: HashMap::new(),
             prompts_by_client: HashMap::new(),
             serial: 0,
+            settings_window: None,
         };
         for (unique, kind, set_name) in [
             (":1.1", Kind::Flatpak, None),
