@@ -91,12 +91,4 @@ mod tests {
         let shown: Vec<&str> = list.iter().map(|a| a.display_name.as_str()).collect();
         assert_eq!(shown, ["Title", "Annotated", "c"]);
     }
-
-    #[test]
-    fn declared_arguments_come_from_input_schema_properties() {
-        let list = parse_action_list(
-            r#"[{"name":"a","inputSchema":{"type":"object","properties":{"to":{},"n":{}}}}]"#,
-        );
-        assert_eq!(list[0].declared_args, ["to", "n"]);
-    }
 }

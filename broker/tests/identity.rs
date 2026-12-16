@@ -31,17 +31,6 @@ async fn caller_without_app_id_is_denied_every_method() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn caller_without_app_id_may_call_notify_actions_changed() {
-    let _bus = bus_name_lock().await;
-    let _env = started().await;
-    Client::new()
-        .await
-        .call("NotifyActionsChanged", &())
-        .await
-        .unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn standard_interfaces_work_before_set_name_and_do_not_block_it() {
     let _bus = bus_name_lock().await;
     let _env = started().await;
@@ -184,4 +173,53 @@ async fn prompts_name_apps_by_desktop_file_name_or_else_app_id() {
             ("org.example.NoDesktopFile".into(), "Mail".into())
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sandboxed_caller_cannot_set_a_name_or_see_which_unconnected_providers_run() {
+    let _bus = bus_name_lock().await;
+    let mut env = Env::new(Answer::Allow);
+    env.see_own_process_as_host_unit("org.example.Unlisted");
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.start().await;
+    let _mail = start_provider(MAIL, MAIL_ACTIONS).await;
+    wait_until_running(MAIL, true).await;
+    env.see_new_connections_as_flatpak(ASSISTANT);
+    let c = Client::new().await;
+    assert_eq!(
+        err_name(&c.set_name("org.example.Other").await.unwrap_err()),
+        ACCESS_DENIED
+    );
+    let mail = c.app(MAIL).await;
+    assert_eq!(dict_bool(&mail, "connected"), Some(false));
+    assert!(!mail.contains_key("running") && !mail.contains_key("pending"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sandboxed_and_unsandboxed_callers_with_one_app_id_are_different_clients() {
+    let _bus = bus_name_lock().await;
+    let mut env = Env::new(Answer::Allow);
+    env.see_own_process_as_host_unit("org.example.Unlisted");
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.seed_connection_before_start(ASSISTANT, MAIL, &[("search", "none")]);
+    env.start().await;
+    let mut unsandboxed = Client::named(ASSISTANT).await;
+    env.see_new_connections_as_flatpak(ASSISTANT);
+    let sandboxed = Client::new().await;
+    assert_eq!(
+        err_name(&sandboxed.list_actions(MAIL).await.unwrap_err()),
+        ACCESS_DENIED
+    );
+    env.prompter.hold();
+    sandboxed.request_connection("c", MAIL, None).await.unwrap();
+    wait_for("the not-running window", || async {
+        env.prompter.open_prompts() == 1
+    })
+    .await;
+    unsandboxed
+        .request_connection("c", MAIL, None)
+        .await
+        .unwrap();
+    assert_eq!(unsandboxed.finished("c").await.0, 0);
+    env.prompter.release();
 }

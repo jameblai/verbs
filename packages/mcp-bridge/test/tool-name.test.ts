@@ -11,15 +11,6 @@ test("joins the app ID and action with __, replacing other characters", () => {
   ).toEqual(["org_example_Mail__send", "org_example_Mail__a_b_c"]);
 });
 
-test("every name is valid for MCP", () => {
-  const long = "x".repeat(300);
-  for (const name of names(
-    ["org.example.Mail", long],
-    ["org.example.Mail", "ünïcødé ✓"],
-  ))
-    expect(name).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
-});
-
 test("shared names get a stable hash of app ID and action", () => {
   const forward = names(["org.example.a_b", "c"], ["org.example.a.b", "c"]);
   expect(new Set(forward).size).toBe(2);

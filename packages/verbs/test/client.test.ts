@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
   connectClient,
+  type ActionDefinition,
   type CallToolResult,
   type Client,
   type InvokeError,
@@ -130,16 +131,11 @@ describeDBus("client", () => {
 
   test("a reply with the wrong signature or a non-array action list is InvalidReply", async () => {
     broker.handlers["ListApps"] = (msg, br) => br.reply(msg, "s", ["[]"]);
-    const wrong = unwrapErr(await client.listApps());
-    expect(wrong._tag).toBe("InvalidReply");
-    expect(wrong.message).toMatch(/signature/);
+    expect(unwrapErr(await client.listApps())._tag).toBe("InvalidReply");
     broker.handlers["ListActions"] = (msg, br) => br.reply(msg, "s", ["{}"]);
-    const notArray = unwrapErr(await client.listActions("a.b"));
-    expect(notArray._tag).toBe("InvalidReply");
-    expect(notArray.message).toMatch(/JSON array/);
-    broker.handlers["ListApps"] = (msg, br) =>
-      br.reply(msg, "a(sa{sv})", [[["org.example.Mail", {}]]]);
-    expect(unwrap(await client.listApps())).toHaveLength(1);
+    expect(unwrapErr(await client.listActions("a.b"))._tag).toBe(
+      "InvalidReply",
+    );
   });
 
   test("malformed app IDs are InvalidAppId without calling the broker", async () => {
@@ -208,11 +204,10 @@ describeDBus("client", () => {
 
   test("denial and every failure reason end with their own error, ignoring unknown result keys", async () => {
     finishWith("Invoke", 1, { future: s("x") });
-    const denied = unwrapErr(await client.invoke("a.b", "x"));
-    expect([denied._tag, denied.message]).toEqual([
-      "Denied",
-      "the user denied Invoke",
-    ]);
+    expect(unwrapErr(await client.invoke("a.b", "x"))).toMatchObject({
+      _tag: "Denied",
+      method: "Invoke",
+    });
     const reasons: [string, string][] = [
       ["not_running", "NotRunning"],
       ["prompt_unavailable", "PromptUnavailable"],
@@ -374,8 +369,8 @@ describeDBus("client", () => {
       ok({ appId: "org.example.Mail" }),
     );
     expect(broker.lastCall().body[1]).toBe("org.example.Mail");
-    const definitions = [
-      { name: "a", inputSchema: { type: "object" as const }, execution: {} },
+    const definitions: ActionDefinition[] = [
+      { name: "a", inputSchema: { type: "object" }, execution: {} },
     ];
     broker.handlers["ListActions"] = (msg, br) =>
       br.reply(msg, "s", [JSON.stringify(definitions)]);

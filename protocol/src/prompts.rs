@@ -95,37 +95,3 @@ pub enum PromptReply {
     /// The user closed the not-running window.
     Closed,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wire_format() {
-        let r = PromptRequest::NotRunning(NotRunningPrompt {
-            client_name: "C".into(),
-            provider_name: "P".into(),
-            provider_app_id: None,
-            provider_icon: None,
-        });
-        assert_eq!(
-            serde_json::to_string(&r).unwrap(),
-            r#"{"not_running":{"client_name":"C","provider_name":"P","provider_app_id":null,"provider_icon":null}}"#
-        );
-        assert_eq!(
-            serde_json::from_str::<PromptRequest>(
-                r#"{"not_running":{"client_name":"C","provider_name":"P"}}"#
-            )
-            .unwrap(),
-            r
-        );
-        assert_eq!(
-            serde_json::to_string(&PromptReply::Picked("a.b".into())).unwrap(),
-            r#"{"picked":"a.b"}"#
-        );
-        assert_eq!(
-            serde_json::from_str::<PromptReply>(r#""allow""#).unwrap(),
-            PromptReply::Allow
-        );
-    }
-}

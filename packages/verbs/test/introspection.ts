@@ -25,8 +25,9 @@ export function parseIntrospection(xml: string): Record<string, IfaceShape> {
     /<(\/?)([\w:]+)([^>]*?)(\/?)>/g,
   )) {
     const attrs = new Map(
-      [...attrText.matchAll(/([\w:]+)="([^"]*)"/g)].flatMap(([, key, value]) =>
-        key === undefined || value === undefined ? [] : [[key, value] as const],
+      [...attrText.matchAll(/([\w:]+)="([^"]*)"/g)].flatMap(
+        ([, key, value]): [string, string][] =>
+          key === undefined || value === undefined ? [] : [[key, value]],
       ),
     );
     if (close) {

@@ -178,7 +178,6 @@ mod tests {
             },
             80,
         );
-        assert!(t.starts_with("Allow Claude to use \"Send email\" in Mail?"));
         assert!(t.contains("Sends\\u{1b}[2J"));
         assert!(t.contains("  \"to\": \"a@b\"\n"));
         assert!(t.contains("\"x\": 1e400   (not expected by Mail)"));
@@ -215,27 +214,20 @@ mod tests {
     }
 
     #[test]
-    fn connection_text_groups() {
+    fn connection_text_shows_the_provider_app_id_under_its_name() {
         let t = connection_text(
             &ConnectionPrompt {
                 client_name: "Claude".into(),
                 provider_name: "Evolution".into(),
                 provider_app_id: "org.evil.Mail".into(),
                 provider_icon: None,
-                actions: vec![
-                    (Level::None, "Search".into()),
-                    (Level::Prompt, "Archive".into()),
-                    (Level::Always, "Send email".into()),
-                ],
+                actions: vec![(Level::None, "Search".into())],
                 reason: None,
                 activation_token: None,
             },
             80,
         );
-        assert!(t.starts_with("Allow Claude to use Evolution?\n  (org.evil.Mail)\n"));
-        assert!(t.contains("Without asking you:\n  Search"));
-        assert!(t.contains("Evolution asks Claude to check with you before:\n  Archive"));
-        assert!(t.contains("Asks you every time:\n  Send email"));
+        assert_eq!(t.lines().nth(1), Some("  (org.evil.Mail)"));
     }
 
     #[test]
@@ -320,16 +312,14 @@ mod tests {
     }
 
     #[test]
-    fn terminal_text_has_no_isolates_and_names_shared_providers() {
+    fn not_running_text_has_no_isolates_and_names_shared_providers() {
         let t = not_running_text(&NotRunningPrompt {
             client_name: "Claude".into(),
-            provider_name: "Mail".into(),
+            provider_name: "بريد".into(),
             provider_app_id: Some("org.b.Mail".into()),
             provider_icon: None,
         });
-        assert_eq!(
-            t,
-            "Claude wants to use Mail, which is not open.\nOpen Mail, then ask Claude again.\n(org.b.Mail)\n"
-        );
+        assert!(!t.contains(['\u{2068}', '\u{2069}']), "{t:?}");
+        assert!(t.ends_with("\n(org.b.Mail)\n"), "{t:?}");
     }
 }

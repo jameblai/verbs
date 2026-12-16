@@ -50,7 +50,8 @@ test("prompt says the call asks the user when the bridge asks", () => {
 });
 
 test("always, or no level, says the system asks the user", () => {
-  for (const action of [send, { ...send, confirmation: "always" as const }])
+  const always: ActionDefinition = { ...send, confirmation: "always" };
+  for (const action of [send, always])
     expect(tool(action).description).toStartWith(
       "The system asks the user to approve every call",
     );

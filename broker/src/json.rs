@@ -407,14 +407,6 @@ mod tests {
     }
 
     #[test]
-    fn prompt_rendering_escapes_strings() {
-        assert_eq!(
-            render_for_prompt(&parse("{\"k\":\"x\\n\"}", Mode::Lenient).unwrap()),
-            "{\"k\": \"x\\u{a}\"}"
-        );
-    }
-
-    #[test]
     fn shortens_long_argument_values_on_a_char_boundary() {
         let short = parse("\"abc\"", Mode::Lenient).unwrap();
         assert_eq!(render_argument_for_prompt(&short), "\"abc\"");

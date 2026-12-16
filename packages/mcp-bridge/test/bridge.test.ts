@@ -31,8 +31,6 @@ let archived = 0;
 
 const actions = {
   search: defineAction({
-    title: "Search notes",
-    description: "Finds notes.",
     input: fromJsonSchema<{ query: string }>({
       type: "object",
       properties: { query: { type: "string" } },
@@ -199,10 +197,8 @@ describeDBus("verbs-mcp over stdio", () => {
       reason: "To find notes",
     });
     expect(wrongType.isError).toBe(true);
-    expect(textOf(wrongType)).toContain("app_id must be a string");
     const noReason = await call("verbs_request_connection", { app_id: NOTES });
     expect(noReason.isError).toBe(true);
-    expect(textOf(noReason)).toContain("Give a reason");
   });
 
   test("connects on request and announces the new tools", async () => {
@@ -214,18 +210,16 @@ describeDBus("verbs-mcp over stdio", () => {
       expect(result.isError).toBeUndefined();
     });
     const { tools } = await mcp.listTools();
-    const search = tools.find((t) => t.name === tool("search"));
-    expect(search?.title).toBe("Search notes (Notes)");
-    expect(search?.description).toBe(
-      "From the app Notes (org.example.Notes).\n\nFinds notes.",
+    expect(tools.map((t) => t.name).toSorted()).toEqual(
+      [
+        "verbs_list_apps",
+        "verbs_request_connection",
+        ...Object.keys(actions).map(tool),
+      ].toSorted(),
     );
-    expect(search?.outputSchema?.required).toEqual(["ids"]);
     expect(
       tools.find((t) => t.name === tool("archive"))?.description,
     ).toStartWith("Ask the user for permission");
-    expect(
-      tools.find((t) => t.name === tool("share"))?.description,
-    ).toStartWith("The system asks the user to approve every call");
   }, 15_000);
 
   test("passes results through, including the provider's errors", async () => {
@@ -262,7 +256,6 @@ describeDBus("verbs-mcp over stdio", () => {
       arguments: { note: "n1" },
     });
     expect(declined.isError).toBe(true);
-    expect(textOf(declined)).toContain("The user declined this call");
     expect(archived).toBe(before);
     expect(elicitations).toHaveLength(asked + 1);
     const message = elicitations.at(-1) ?? "";

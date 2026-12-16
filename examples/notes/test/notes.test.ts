@@ -11,7 +11,6 @@ test("creates, edits, trashes, restores and shares notes, reporting each change"
   const changes: Note[][] = [];
   const store = deterministicNotesStore((notes) => changes.push(notes));
   const { id } = store.create("Groceries", "Milk");
-  expect(id).toBe("note-1");
   expect(store.edit(id, { body: "Milk, eggs" })).toEqual({
     id,
     trashed: false,

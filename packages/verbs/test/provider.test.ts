@@ -7,6 +7,7 @@ import {
   defineAction,
   fail,
   type ActionContext,
+  type ActionFailure,
   type Provider,
 } from "../src/index.ts";
 import {
@@ -68,7 +69,7 @@ describeDBus("provider", () => {
   let owner: string;
   let errors: [unknown, string | undefined][];
   let seen: { args: unknown; context: ActionContext }[];
-  let typedResult: () => unknown;
+  let typedResult: () => { n: number } | ActionFailure;
 
   const echo = defineAction({
     title: "Echo",
@@ -81,10 +82,9 @@ describeDBus("provider", () => {
   });
   const typed = defineAction({
     input: z.object({}),
-    output: z.object({ n: z.number() }),
+    output: z.object({ n: z.number().int() }),
     confirmation: "prompt",
-    // SAFETY: deliberately lets typedResult return anything, to test the runtime check of the output schema.
-    handler: () => typedResult() as never,
+    handler: () => typedResult(),
   });
   const boom = defineAction({
     input: z.object({}),
@@ -237,11 +237,12 @@ describeDBus("provider", () => {
   });
 
   test("unknown actions and non-object arguments are InvalidArgs", async () => {
-    for (const [action, args] of [
+    const cases: [string, string][] = [
       ["nope", "{}"],
       ["echo", "[1]"],
       ["echo", "not json"],
-    ] as const)
+    ];
+    for (const [action, args] of cases)
       await expectDBusError(
         invoke(action, args),
         "org.freedesktop.DBus.Error.InvalidArgs",
@@ -282,7 +283,7 @@ describeDBus("provider", () => {
 
   test("results are checked against the output schema", async () => {
     expect((await invokeResult("typed")).structuredContent).toEqual({ n: 1 });
-    typedResult = () => ({ n: "one" });
+    typedResult = () => ({ n: 1.5 });
     await expectDBusError(
       invoke("typed", "{}"),
       "org.freedesktop.DBus.Error.Failed",

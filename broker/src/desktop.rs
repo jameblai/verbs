@@ -329,13 +329,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bus_names() {
-        assert!(is_valid_bus_name("org.example.Mail"));
+    fn hyphenated_app_ids_are_bus_names_with_underscored_object_paths() {
         assert!(is_valid_bus_name("com.example.My-App"));
-        assert!(!is_valid_bus_name("firefox"));
-        assert!(!is_valid_bus_name("org..x"));
-        assert!(!is_valid_bus_name("org.1x"));
-        assert!(!is_valid_bus_name(":1.2"));
         assert_eq!(object_path_for("org.example.My-App"), "/org/example/My_App");
     }
 

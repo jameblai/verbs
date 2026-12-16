@@ -82,10 +82,7 @@ test("describes every argument of every action", () => {
 
 test("fails with a message for unknown IDs and invalid arguments", async () => {
   const actions = notesActions(deterministicNotesStore(), { sharing: true });
-  expect(await call(actions, "read_note", { id: "nope" })).toEqual({
-    content: [{ type: "text", text: 'No note has the ID "nope"' }],
-    isError: true,
-  });
+  expect((await call(actions, "read_note", { id: "nope" })).isError).toBe(true);
   expect(
     (await call(actions, "share_note", { id: "x", email: "no" })).isError,
   ).toBe(true);

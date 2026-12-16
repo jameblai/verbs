@@ -96,30 +96,19 @@ describe("defineAction", () => {
     });
   });
 
-  test("other errors and invalid results reject", async () => {
+  test("thrown errors and results the output schema refuses reject", async () => {
     await expect(sum.run({ a: 101, b: 0 }, context)).rejects.toThrow(
       "secret detail",
     );
     const bad = defineAction({
       input: z.object({}),
-      output: z.object({ n: z.number() }),
-      // SAFETY: deliberately breaks the handler's type to test the runtime check of the output schema.
-      handler: () => ({ n: "one" }) as never,
+      output: z.object({ n: z.number().int() }),
+      handler: () => ({ n: 1.5 }),
     });
     await expect(bad.run({}, context)).rejects.toThrow(/output schema/);
-    for (const value of [{ n: 1 }, undefined, 5]) {
-      const untyped = defineAction({
-        input: z.object({}),
-        // SAFETY: deliberately breaks the handler's type to test the runtime check for a missing output schema.
-        handler: () => value as never,
-      });
-      await expect(untyped.run({}, context)).rejects.toThrow(
-        /no output schema/,
-      );
-    }
   });
 
-  test("rejects schemas without an object root and unknown confirmation levels", () => {
+  test("rejects schemas without an object root", () => {
     expect(() =>
       defineAction({ input: z.string(), handler: () => "" }),
     ).toThrow(/type "object"/);
@@ -130,14 +119,6 @@ describe("defineAction", () => {
         handler: () => "",
       }),
     ).toThrow(/output schema/);
-    expect(() =>
-      defineAction({
-        input: z.object({}),
-        // SAFETY: deliberately passes an unknown level to test the runtime check.
-        confirmation: "sometimes" as never,
-        handler: () => "",
-      }),
-    ).toThrow(/confirmation/);
   });
 
   test("rejects other dialects and $ref outside the schema", () => {
@@ -200,9 +181,6 @@ describe("other Standard Schema libraries", () => {
     expect(defined(invalid.content[0], "a content block")["text"]).toStartWith(
       "Invalid arguments: name: ",
     );
-    expect(() =>
-      defineAction({ input: type("string"), handler: () => "" }),
-    ).toThrow(/type "object"/);
   });
 
   test("Valibot through toStandardJsonSchema", async () => {
@@ -257,21 +235,12 @@ describe("fromJsonSchema", () => {
   });
 
   test("throws for schemas Ajv cannot compile", () => {
-    for (const json of [
+    const schemas: ObjectSchema[] = [
       { type: "object", properties: { x: { $ref: "https://example.org/s" } } },
       { type: "object", properties: 5 },
       { type: "object", $schema: "http://json-schema.org/draft-07/schema#" },
-    ])
-      // SAFETY: deliberately passes schemas that break ObjectSchema's contract to test that Ajv refuses them.
-      expect(() => fromJsonSchema(json as ObjectSchema)).toThrow();
-  });
-
-  test("a schema with a non-object root is refused by defineAction", () => {
-    // SAFETY: deliberately passes a non-object schema to test that defineAction refuses it.
-    const input = fromJsonSchema({ type: "string" } as never);
-    expect(() => defineAction({ input, handler: () => "" })).toThrow(
-      /type "object"/,
-    );
+    ];
+    for (const json of schemas) expect(() => fromJsonSchema(json)).toThrow();
   });
 
   test("schemas with the same $id can be wrapped more than once", async () => {

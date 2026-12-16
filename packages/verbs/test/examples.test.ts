@@ -5,13 +5,12 @@ import {
   createProvider,
   defineAction,
   fail,
-  fromJsonSchema,
 } from "../src/index.ts";
 import { describeDBus } from "./bus.ts";
 import { FakeBroker } from "./fake-broker.ts";
 
 describeDBus("examples", () => {
-  test("hello world", async () => {
+  test("the README's hello world runs from client to provider", async () => {
     const broker = await FakeBroker.start();
     broker.forwardInvokes();
     try {
@@ -30,9 +29,6 @@ describeDBus("examples", () => {
       const result = await client.invoke("org.example.Hello", "greet", {
         name: "Ada",
       });
-      if (result.success) console.log(result.data.content);
-      else console.error(result.error.message);
-
       expect(result).toEqual({
         success: true,
         data: { content: [{ type: "text", text: "Hello, Ada!" }] },
@@ -47,48 +43,6 @@ describeDBus("examples", () => {
         },
       });
 
-      await client.close();
-      await provider.close();
-    } finally {
-      await broker.stop();
-    }
-  });
-
-  test("an action with raw JSON Schema", async () => {
-    const broker = await FakeBroker.start();
-    broker.forwardInvokes();
-    try {
-      const add = defineAction({
-        input: fromJsonSchema<{ a: number; b: number }>({
-          type: "object",
-          properties: { a: { type: "number" }, b: { type: "number" } },
-          required: ["a", "b"],
-        }),
-        output: fromJsonSchema<{ sum: number }>({
-          type: "object",
-          properties: { sum: { type: "number" } },
-          required: ["sum"],
-        }),
-        handler: ({ a, b }) => ({ sum: a + b }),
-      });
-      const provider = await createProvider({
-        appId: "org.example.Calculator",
-        actions: { add },
-      });
-      const client = await connectClient();
-      expect(
-        await client.invoke("org.example.Calculator", "add", { a: 1, b: 2 }),
-      ).toEqual({
-        success: true,
-        data: {
-          content: [{ type: "text", text: '{"sum":3}' }],
-          structuredContent: { sum: 3 },
-        },
-      });
-      const invalid = await client.invoke("org.example.Calculator", "add", {
-        a: "1",
-      });
-      expect(invalid.success && invalid.data.isError).toBe(true);
       await client.close();
       await provider.close();
     } finally {

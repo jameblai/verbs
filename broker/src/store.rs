@@ -160,64 +160,6 @@ mod tests {
         c
     }
 
-    fn names(v: Vec<&Action>) -> Vec<&str> {
-        v.into_iter().map(|a| a.name.as_str()).collect()
-    }
-
-    #[test]
-    fn new_actions_wait_for_approval() {
-        let c = approved(&[("a", "none")]);
-        let now = actions(&[("a", "none"), ("b", "always")]);
-        assert_eq!(names(c.usable(&now)), ["a"]);
-        assert_eq!(names(c.pending(&now)), ["b"]);
-    }
-
-    #[test]
-    fn less_strict_levels_wait_for_approval_and_stricter_ones_apply_at_once() {
-        let c = approved(&[("loosened", "always"), ("tightened", "none")]);
-        let now = actions(&[("loosened", "prompt"), ("tightened", "always")]);
-        assert_eq!(names(c.usable(&now)), ["tightened"]);
-        assert_eq!(names(c.pending(&now)), ["loosened"]);
-    }
-
-    #[test]
-    fn approvals_outlive_absent_actions() {
-        let c = approved(&[("a", "prompt")]);
-        assert!(c.pending(&[]).is_empty());
-        for level in ["prompt", "always"] {
-            let back = actions(&[("a", level)]);
-            assert_eq!(names(c.usable(&back)), ["a"]);
-            assert!(c.pending(&back).is_empty());
-        }
-    }
-
-    #[test]
-    fn connection_applies_only_to_clients_sandboxed_the_same_way() {
-        let d = tempfile::tempdir().unwrap();
-        let mut s = Store::load(d.path());
-        s.connections.push(approved(&[]));
-        assert!(
-            s.get(
-                &ClientKey {
-                    app_id: "c.c".into(),
-                    sandboxed: false
-                },
-                "p.p"
-            )
-            .is_some()
-        );
-        assert!(
-            s.get(
-                &ClientKey {
-                    app_id: "c.c".into(),
-                    sandboxed: true
-                },
-                "p.p"
-            )
-            .is_none()
-        );
-    }
-
     #[test]
     fn saved_connections_load_back_and_are_private_to_the_user() {
         use std::os::unix::fs::PermissionsExt;

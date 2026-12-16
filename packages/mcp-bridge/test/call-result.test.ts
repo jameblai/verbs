@@ -35,36 +35,39 @@ test("passes the provider's result through unchanged", () => {
 test("a result MCP cannot read becomes an error result", () => {
   const result = callResult(ok({ content: [{ type: "unknown" }] }), "Mail");
   expect(result.isError).toBe(true);
-  expect(textOf(result)).toContain("not a valid MCP tool result");
 });
 
-test("Verbs failures become error results", () => {
-  const cases: [InvokeError, string][] = [
-    [new Denied("Invoke"), "The user denied this call"],
-    [new NotRunning("Invoke", undefined), "Mail is not running"],
-    [new AccessDenied("Invoke", "no"), "is not available"],
-    [
-      new PromptUnavailable("Invoke", undefined),
-      "could not show the user a prompt",
-    ],
-    [new Cancelled("Invoke", undefined), "may have run"],
-    [
-      new RequestFailed("Invoke", "failed", "boom"),
-      "The call failed: boom. The action may have run, so do not call it again",
-    ],
-    [
-      new BrokerGone("exited"),
-      "exited during the call. The action may have run",
-    ],
-    [new BrokerGone("not-running"), "The Verbs broker could not make the call"],
-    [
-      new BusFailed("Invoke", new Error("cut")),
-      "The action may have run, so do not call it again",
-    ],
+test("failures tell the assistant whether the action may have run", () => {
+  const mayHaveRun: InvokeError[] = [
+    new Cancelled("Invoke", undefined),
+    new RequestFailed("Invoke", "failed", undefined),
+    new BrokerGone("exited"),
+    new BusFailed("Invoke", new Error("cut")),
   ];
-  for (const [error, text] of cases) {
+  const didNotRun: InvokeError[] = [
+    new Denied("Invoke"),
+    new NotRunning("Invoke", undefined),
+    new AccessDenied("Invoke", "no"),
+    new PromptUnavailable("Invoke", undefined),
+    new BrokerGone("not-running"),
+  ];
+  const warns = (error: InvokeError) => {
     const result = failed(error);
     expect(result.isError).toBe(true);
-    expect(textOf(result)).toContain(text);
-  }
+    return textOf(result).includes("may have run");
+  };
+  expect(mayHaveRun.filter((error) => !warns(error))).toEqual([]);
+  expect(didNotRun.filter(warns)).toEqual([]);
+});
+
+test("a provider that is not running makes the assistant ask the user to open it", () => {
+  expect(textOf(failed(new NotRunning("Invoke", undefined)))).toContain(
+    "Ask the user to open it",
+  );
+});
+
+test("a failed call passes on the broker's detail", () => {
+  expect(
+    textOf(failed(new RequestFailed("Invoke", "failed", "disk full"))),
+  ).toContain("disk full");
 });

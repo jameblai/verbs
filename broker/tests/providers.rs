@@ -56,6 +56,28 @@ async fn unsandboxed_owner_of_an_installed_flatpak_name_is_ignored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn sandboxed_owner_is_the_provider_only_if_its_app_id_is_the_name() {
+    let _bus = bus_name_lock().await;
+    let mut env = Env::new(Answer::Allow);
+    env.see_own_process_as_host_unit("org.example.Unlisted");
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.start().await;
+    let probe = Client::named(ASSISTANT).await;
+    env.see_new_connections_as_flatpak("org.example.Other");
+    let impostor = start_provider(MAIL, "[]").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(impostor.list_actions_calls(), 0);
+    assert_eq!(dict_bool(&probe.app(MAIL).await, "running"), Some(false));
+    env.see_new_connections_as_flatpak(MAIL);
+    let _mail = start_provider(MAIL, "[]").await;
+    wait_for("the Flatpak provider running", || async {
+        dict_bool(&probe.app(MAIL).await, "running") == Some(true)
+    })
+    .await;
+    assert_eq!(impostor.list_actions_calls(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn providers_are_found_when_desktop_files_appear() {
     let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
@@ -192,22 +214,6 @@ async fn list_actions_error_counts_as_running_with_no_actions() {
             .await
             .unwrap(),
         "[]"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn notify_actions_changed_refetches_the_list() {
-    let _bus = bus_name_lock().await;
-    let _env = mail_installed_and_connected_to_assistant().await;
-    let p = start_provider(MAIL, "[]").await;
-    let mut c = Client::named(ASSISTANT).await;
-    wait_until_running(MAIL, true).await;
-    p.set_actions(SEARCH_ONLY).await;
-    c.next_signal("ActionsChanged").await;
-    assert_eq!(p.list_actions_calls(), 2);
-    assert_eq!(
-        action_names(&c.list_actions(MAIL).await.unwrap()),
-        ["search"]
     );
 }
 

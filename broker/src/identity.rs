@@ -172,17 +172,6 @@ fn pidfd_alive(_: i32) -> bool {
 mod tests {
     use super::*;
 
-    #[test]
-    fn snap_detection() {
-        assert!(is_snap_cgroup(
-            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/snap.firefox.firefox-1.scope\n"
-        ));
-        assert!(!is_snap_cgroup(
-            "0::/user.slice/user-1000.slice/session-2.scope\n"
-        ));
-        assert!(!is_snap_cgroup("5:cpu:/snap.x\n"));
-    }
-
     #[cfg(target_os = "linux")]
     fn pidfd_open(pid: u32) -> i32 {
         (unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) }) as i32

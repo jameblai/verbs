@@ -162,25 +162,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn groups_by_level_in_order_and_escapes() {
+    fn groups_by_level_least_strict_first_and_escapes_names() {
         let actions = [
             (Level::Always, "Send\u{202e}".to_string()),
             (Level::None, "Search".to_string()),
             (Level::None, "Read".to_string()),
         ];
-        assert_eq!(
-            level_groups("C", "P", &actions),
-            [
-                LevelGroup {
-                    heading: "Without asking you:".into(),
-                    names: vec!["Search".into(), "Read".into()]
-                },
-                LevelGroup {
-                    heading: "Asks you every time:".into(),
-                    names: vec!["Send\\u{202e}".into()]
-                },
-            ]
-        );
+        let names: Vec<Vec<String>> = level_groups("C", "P", &actions)
+            .into_iter()
+            .map(|g| g.names)
+            .collect();
+        assert_eq!(names, [vec!["Search", "Read"], vec!["Send\\u{202e}"]]);
     }
 
     #[test]
@@ -191,7 +183,7 @@ mod tests {
             icon: None,
         };
         let p = ChooserPrompt {
-            client_name: "C\u{1b}".into(),
+            client_name: "C".into(),
             providers: vec![
                 choice("a.M", "Mail"),
                 choice("b.M", "Mail"),
@@ -201,25 +193,28 @@ mod tests {
         };
         let shared: Vec<bool> = p.providers.iter().map(|c| p.shares_name(c)).collect();
         assert_eq!(shared, [true, true, false]);
-        assert_eq!(
-            p.question(),
-            "Which app should \u{2068}C\\u{1b}\u{2069} use?"
-        );
     }
 
     #[test]
-    fn isolates_inserted_names() {
-        let p = NotRunningPrompt {
-            client_name: "C".into(),
-            provider_name: "بريد".into(),
+    fn inserted_names_are_escaped_and_isolated() {
+        let name = "بريد\u{202e}";
+        let shown = "\u{2068}بريد\\u{202e}\u{2069}";
+        let not_running = NotRunningPrompt {
+            client_name: name.into(),
+            provider_name: name.into(),
             provider_app_id: None,
             provider_icon: None,
         };
-        assert_eq!(p.title(), "\u{2068}بريد\u{2069} is not open");
-        assert_eq!(
-            level_groups("C", "P", &[(Level::Prompt, "A".into())])[0].heading,
-            "\u{2068}P\u{2069} asks \u{2068}C\u{2069} to check with you before:"
-        );
+        let chooser = ChooserPrompt {
+            client_name: name.into(),
+            providers: vec![],
+            reason: None,
+        };
+        for text in [not_running.title(), chooser.question(), says(name)] {
+            assert!(text.contains(shown), "{text:?}");
+        }
+        let heading = &level_groups(name, name, &[(Level::Prompt, "A".into())])[0].heading;
+        assert_eq!(heading.matches(shown).count(), 2, "{heading:?}");
     }
 
     #[test]

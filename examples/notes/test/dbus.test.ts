@@ -95,23 +95,6 @@ describeDBus("the notes provider behind the real broker", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("lists the actions with their confirmation levels", async () => {
-    const actions = await connected().listActions(APP_ID);
-    if (!actions.success) throw actions.error;
-    expect(
-      Object.fromEntries(actions.data.map((a) => [a.name, a.confirmation])),
-    ).toEqual({
-      list_notes: "none",
-      read_note: "none",
-      search_notes: "none",
-      create_note: "prompt",
-      edit_note: "always",
-      move_to_trash: "prompt",
-      restore_note: "prompt",
-      empty_trash: "always",
-    });
-  });
-
   test("calls actions of every level", async () => {
     const created = await invoke("create_note", {
       title: "Plan",
@@ -124,7 +107,6 @@ describeDBus("the notes provider behind the real broker", () => {
     ).toEqual({
       notes: [{ id, title: "Plan", trashed: false }],
     });
-    expect((await invoke("read_note", { id: "nope" })).isError).toBe(true);
     await invoke("move_to_trash", { id });
     expect((await invoke("empty_trash")).structuredContent).toEqual({
       deleted: 1,

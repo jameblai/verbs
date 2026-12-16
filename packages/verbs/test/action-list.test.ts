@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { parseActionList } from "../src/actions.ts";
+import type { ObjectSchema } from "../src/index.ts";
 import { unwrap, unwrapErr } from "./result-assertions.ts";
 
-const schema = { type: "object" as const };
+const schema: ObjectSchema = { type: "object" };
 
 describe("parseActionList", () => {
   const parse = (list: unknown[]) =>

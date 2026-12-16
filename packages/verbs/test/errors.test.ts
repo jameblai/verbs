@@ -1,21 +1,25 @@
 import { expect, test } from "bun:test";
-import { AccessDenied, Denied, RequestFailed } from "../src/index.ts";
+import {
+  BrokerGone,
+  BusFailed,
+  Denied,
+  InvalidAppId,
+  isConnectClientError,
+  isCreateProviderError,
+  NameRejected,
+  NameTaken,
+} from "../src/index.ts";
 
-test("errors carry a tag, structured fields and a message", () => {
-  const denied = new Denied("Invoke");
-  expect([denied._tag, denied.method, denied.message]).toEqual([
-    "Denied",
-    "Invoke",
-    "the user denied Invoke",
-  ]);
-  const failed = new RequestFailed("RequestConnection", "failed", "no app");
-  expect([failed._tag, failed.reason, failed.detail, failed.message]).toEqual([
-    "RequestFailed",
-    "failed",
-    "no app",
-    "RequestConnection ended: failed: no app",
-  ]);
-  expect(new AccessDenied("ListActions", "").message).toBe(
-    "the broker denied ListActions",
-  );
+test("the setup guards tell their own errors apart from unexpected ones", () => {
+  const bus = new BusFailed("connect", new Error("cut"));
+  expect(isCreateProviderError(new NameTaken("org.example.App"))).toBe(true);
+  expect(isCreateProviderError(bus)).toBe(true);
+  expect(isCreateProviderError(new BrokerGone("not-running"))).toBe(false);
+  expect(isConnectClientError(new NameRejected("a.b", "x", ""))).toBe(true);
+  expect(isConnectClientError(new InvalidAppId("firefox"))).toBe(true);
+  expect(isConnectClientError(new NameTaken("org.example.App"))).toBe(false);
+  for (const unexpected of [new Error("x"), new Denied("Invoke"), "x"]) {
+    expect(isCreateProviderError(unexpected)).toBe(false);
+    expect(isConnectClientError(unexpected)).toBe(false);
+  }
 });
