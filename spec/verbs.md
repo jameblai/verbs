@@ -12,7 +12,7 @@ user before high-risk actions. The action format is derived from the Model
 Context Protocol (MCP) tool definition.
 
 Verbs is independent of freedesktop.org and xdg-desktop-portal. The reasons
-behind the design are in [rationale.md](rationale.md).
+behind the design are in [the rationale](rationale.md).
 
 ## Contents
 
