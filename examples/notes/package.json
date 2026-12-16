@@ -7,7 +7,7 @@
   "private": true,
   "main": "dist/main.js",
   "scripts": {
-    "build": "bun build src/main.ts --outdir dist --target node --conditions bun --external electron --external x11 && bun build src/preload.ts --outfile dist/preload.cjs --target node --format cjs --external electron && bun build src/index.html --outdir dist",
+    "build": "bun build src/main.ts --outdir dist --target node --external electron --external x11 && bun build src/preload.ts --outfile dist/preload.cjs --target node --format cjs --external electron && bun build src/index.html --outdir dist",
     "start": "bun run build && electron .",
     "install-desktop": "bun src/desktop-file.ts install",
     "uninstall-desktop": "bun src/desktop-file.ts uninstall",

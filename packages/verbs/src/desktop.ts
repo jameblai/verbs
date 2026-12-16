@@ -7,8 +7,8 @@ export interface DesktopEntryOptions {
   readonly appId: string;
   /** Display name, shown in prompts and by `ListApps`. */
   readonly name: string;
-  /** Command line to start the application. */
-  readonly exec: string;
+  /** Program and arguments to start the application, quoted as the Desktop Entry spec requires. */
+  readonly exec: readonly string[];
   /** Icon name or absolute path. */
   readonly icon?: string;
   /** Tooltip text. */
@@ -27,6 +27,13 @@ function escapeValue(value: string): string {
     .replaceAll("\n", "\\n")
     .replaceAll("\r", "\\r")
     .replaceAll("\t", "\\t");
+}
+
+function quoteArgument(arg: string): string {
+  if (/^%[fFuUick]$/.test(arg)) return arg;
+  return /^[A-Za-z0-9_\-.,/:=@+%]+$/.test(arg)
+    ? arg.replaceAll("%", "%%")
+    : `"${arg.replace(/["`$\\]/g, "\\$&").replaceAll("%", "%%")}"`;
 }
 
 /**
@@ -50,7 +57,7 @@ export function desktopEntry(options: DesktopEntryOptions): string {
     "[Desktop Entry]",
     "Type=Application",
     `Name=${escapeValue(options.name)}`,
-    `Exec=${escapeValue(options.exec)}`,
+    `Exec=${escapeValue(options.exec.map(quoteArgument).join(" "))}`,
   ];
   if (options.icon !== undefined)
     lines.push(`Icon=${escapeValue(options.icon)}`);

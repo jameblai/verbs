@@ -30,8 +30,8 @@ import {
   InvalidActionNames,
   NameTaken,
   ResultTooLarge,
-  type BusFailed,
-  type InvalidAppId,
+  BusFailed,
+  InvalidAppId,
 } from "./errors.ts";
 import { INTROSPECTION_XML } from "./introspection.ts";
 import { isJsonObject, parseJson, utf8Length } from "./json.ts";
@@ -69,6 +69,24 @@ export type CreateProviderError =
   | ActionListTooLarge
   | NameTaken
   | BusFailed;
+
+/**
+ * Whether a value thrown by {@link createProvider} is one of its documented errors.
+ *
+ * @param error - The thrown value.
+ * @returns `true` for a {@link CreateProviderError}.
+ */
+export function isCreateProviderError(
+  error: unknown,
+): error is CreateProviderError {
+  return [
+    InvalidAppId,
+    InvalidActionNames,
+    ActionListTooLarge,
+    NameTaken,
+    BusFailed,
+  ].some((type) => error instanceof type);
+}
 
 /** A running provider. */
 export interface Provider extends AsyncDisposable {

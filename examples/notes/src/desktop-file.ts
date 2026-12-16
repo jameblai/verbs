@@ -9,8 +9,6 @@ const applications = join(
   "applications",
 );
 const path = join(applications, `${APP_ID}.desktop`);
-const quote = (arg: string) =>
-  `"${arg.replace(/["`$\\]/g, "\\$&").replaceAll("%", "%%")}"`;
 
 if (process.argv[2] === "uninstall") {
   rmSync(path, { force: true });
@@ -31,7 +29,7 @@ if (process.argv[2] === "uninstall") {
       name: "Verbs Notes",
       comment: "Notes that assistants can read and change through Verbs",
       icon: "accessories-text-editor",
-      exec: exec.map(quote).join(" "),
+      exec,
     }),
   );
   console.log(`Installed ${path}`);

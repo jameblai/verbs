@@ -53,7 +53,7 @@ describeDBus("the notes provider behind the real broker", () => {
     mkdirSync(join(dir, "data/applications"), { recursive: true });
     writeFileSync(
       join(dir, `data/applications/${APP_ID}.desktop`),
-      desktopEntry({ appId: APP_ID, name: "Verbs Notes", exec: "true" }),
+      desktopEntry({ appId: APP_ID, name: "Verbs Notes", exec: ["true"] }),
     );
     provider = await createProvider({
       appId: APP_ID,

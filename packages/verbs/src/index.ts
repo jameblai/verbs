@@ -12,6 +12,7 @@ export {
 export { fromJsonSchema } from "./from-json-schema.ts";
 export {
   createProvider,
+  isCreateProviderError,
   type Actions,
   type CreateProviderError,
   type Provider,
@@ -20,6 +21,7 @@ export {
 } from "./provider.ts";
 export {
   connectClient,
+  isConnectClientError,
   type AppInfo,
   type BrokerFailure,
   type Client,

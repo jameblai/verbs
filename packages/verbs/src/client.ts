@@ -42,7 +42,7 @@ import {
   PromptUnavailable,
   RequestFailed,
   type BrokerMethod,
-  type InvalidAppId,
+  InvalidAppId,
   type RequestMethod,
 } from "./errors.ts";
 import { isJsonObject, parseJson } from "./json.ts";
@@ -137,6 +137,25 @@ export type ConnectClientError =
   | BrokerError
   | InvalidReply
   | NameRejected;
+
+/**
+ * Whether a value thrown by {@link connectClient} is one of its documented errors.
+ *
+ * @param error - The thrown value.
+ * @returns `true` for a {@link ConnectClientError}.
+ */
+export function isConnectClientError(
+  error: unknown,
+): error is ConnectClientError {
+  return [
+    InvalidAppId,
+    BusFailed,
+    BrokerGone,
+    BrokerError,
+    InvalidReply,
+    NameRejected,
+  ].some((type) => error instanceof type);
+}
 
 /** Failures of {@link Client.listApps}. */
 export type ListAppsError = BrokerFailure | AccessDenied;

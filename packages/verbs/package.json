@@ -6,16 +6,13 @@
   "exports": {
     ".": {
       "types": "./src/index.ts",
-      "bun": "./src/index.ts",
-      "default": "./dist/index.js"
+      "default": "./src/index.ts"
     }
   },
   "files": [
-    "src",
-    "dist"
+    "src"
   ],
   "scripts": {
-    "build": "tsc -p .",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "bun test",
     "test:dbus": "dbus-run-session -- env VERBS_DBUS_TESTS=1 bun test"

@@ -28,7 +28,7 @@ export async function startBroker(
   for (const { appId, name } of providers)
     writeFileSync(
       join(dir, `data/applications/${appId}.desktop`),
-      desktopEntry({ appId, name, exec: "true" }),
+      desktopEntry({ appId, name, exec: ["true"] }),
     );
   const broker = Bun.spawn(
     [brokerPath, "--prompter", prompter, "--state-dir", join(dir, "state")],

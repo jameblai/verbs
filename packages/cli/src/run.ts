@@ -1,11 +1,6 @@
 import {
-  BrokerError,
-  BrokerGone,
-  BusFailed,
   connectClient,
-  InvalidAppId,
-  InvalidReply,
-  NameRejected,
+  isConnectClientError,
   type ActionDefinition,
   type AppInfo,
   type CallToolResult,
@@ -114,17 +109,6 @@ async function connect(
     if (isConnectClientError(error)) return err(error);
     throw error;
   }
-}
-
-function isConnectClientError(error: unknown): error is ConnectClientError {
-  return [
-    InvalidAppId,
-    BusFailed,
-    BrokerGone,
-    BrokerError,
-    InvalidReply,
-    NameRejected,
-  ].some((type) => error instanceof type);
 }
 
 function interruptible<T, E>(

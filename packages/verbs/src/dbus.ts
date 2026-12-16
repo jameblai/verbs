@@ -1,4 +1,5 @@
 import dbus from "@particle/dbus-next";
+import { existsSync } from "node:fs";
 import { BusFailed } from "./errors.ts";
 import { isPlainObject } from "./json.ts";
 import { err, ok, type Result } from "./result.ts";
@@ -17,7 +18,11 @@ const DBUS_PATH = "/org/freedesktop/DBus";
 
 /** Options for connecting to the D-Bus session bus. */
 export interface BusOptions {
-  /** Address of the bus to connect to. Defaults to `DBUS_SESSION_BUS_ADDRESS`. */
+  /**
+   * Address of the bus to connect to. Defaults to `DBUS_SESSION_BUS_ADDRESS`,
+   * then to the user bus socket in `XDG_RUNTIME_DIR` or `/run/user/<uid>`,
+   * for programs started with a reduced environment.
+   */
   readonly busAddress?: string;
 }
 
@@ -28,7 +33,10 @@ export function openBus({
   return new Promise((resolve) => {
     let bus: Bus;
     try {
-      bus = dbus.sessionBus(busAddress === undefined ? {} : { busAddress });
+      const address = busAddress ?? defaultBusAddress();
+      bus = dbus.sessionBus(
+        address === undefined ? {} : { busAddress: address },
+      );
     } catch (error) {
       resolve(err(new BusFailed("connect", error)));
       return;
@@ -43,6 +51,14 @@ export function openBus({
     });
     bus.once("error", onError);
   });
+}
+
+function defaultBusAddress(): string | undefined {
+  if (process.env["DBUS_SESSION_BUS_ADDRESS"]) return undefined;
+  const runtimeDir =
+    process.env["XDG_RUNTIME_DIR"] ?? `/run/user/${process.getuid?.() ?? ""}`;
+  const socket = `${runtimeDir}/bus`;
+  return existsSync(socket) ? `unix:path=${socket}` : undefined;
 }
 
 /** A parsed `a{sv}` dictionary. */

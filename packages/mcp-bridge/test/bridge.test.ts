@@ -132,7 +132,7 @@ describeDBus("verbs-mcp over stdio", () => {
     mkdirSync(join(dir, "data/applications"), { recursive: true });
     writeFileSync(
       join(dir, "data/applications", `${NOTES}.desktop`),
-      desktopEntry({ appId: NOTES, name: "Notes", exec: "true" }),
+      desktopEntry({ appId: NOTES, name: "Notes", exec: ["true"] }),
     );
     await startVerbs("fixed:allow");
     mcp.setNotificationHandler(ToolListChangedNotificationSchema, () => {
