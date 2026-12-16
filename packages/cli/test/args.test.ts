@@ -17,16 +17,24 @@ const callArguments = (...argv: string[]): string => {
   return parsed.arguments;
 };
 
-test("global options go anywhere", () => {
+test("global options go anywhere, and the app ID defaults to nz.blair.VerbsCli", () => {
   expect(
     parseInvocation(["apps", "--json", "--app-id", "org.example.Script"]),
   ).toEqual({
     success: true,
-    data: { command: { kind: "apps" }, json: true, name: "org.example.Script" },
+    data: {
+      command: { kind: "apps" },
+      output: "json",
+      appId: "org.example.Script",
+    },
   });
   expect(parseInvocation(["apps"])).toEqual({
     success: true,
-    data: { command: { kind: "apps" }, json: false, name: undefined },
+    data: {
+      command: { kind: "apps" },
+      output: "text",
+      appId: "nz.blair.VerbsCli",
+    },
   });
 });
 

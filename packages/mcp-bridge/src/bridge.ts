@@ -4,22 +4,24 @@ import {
   ErrorCode,
   ListToolsRequestSchema,
   McpError,
+  type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { Client } from "@verbs/verbs";
-import { callResult } from "./call-result.ts";
-import { loadCatalog, type Catalog } from "./catalog.ts";
+import type { PromptAsker } from "./action-tool.ts";
+import { callResult, errorResult } from "./call-result.ts";
+import {
+  EMPTY_CATALOG,
+  loadCatalog,
+  type Catalog,
+  type ToolTarget,
+} from "./catalog.ts";
 import { callManagementTool, MANAGEMENT_TOOLS } from "./management-tools.ts";
 
-/**
- * Creates an MCP server whose tools are the approved actions of every
- * connected provider, plus the management tools. It announces
- * `tools/list_changed` whenever the broker reports changed actions or
- * connections, or restarts.
- *
- * @param client - The Verbs client; the caller closes it.
- * @param warn - Receives problems the MCP client is not told about.
- * @returns The server, ready to connect to a transport.
- */
+type UserAnswer =
+  | { readonly _tag: "Approved" }
+  | { readonly _tag: "Declined" }
+  | { readonly _tag: "AskFailed"; readonly cause: unknown };
+
 export function createBridgeServer(
   client: Client,
   warn: (message: string) => void,
@@ -28,12 +30,68 @@ export function createBridgeServer(
     { name: "verbs-mcp", version: "0.1.0" },
     { capabilities: { tools: { listChanged: true } } },
   );
-  let latest: Catalog = { tools: [], targets: new Map() };
+  const promptAsker = (): PromptAsker =>
+    server.getClientCapabilities()?.elicitation?.form === undefined
+      ? "assistant"
+      : "bridge";
+  let latest: Catalog = EMPTY_CATALOG;
   const refresh = async (): Promise<Catalog> => {
-    const catalog = await loadCatalog(client, warn);
-    if (catalog.success) latest = catalog.data;
-    else warn(`could not list apps: ${catalog.error.message}`);
-    return catalog.success ? catalog.data : { tools: [], targets: new Map() };
+    const catalog = await loadCatalog(client, promptAsker(), warn);
+    if (!catalog.success) {
+      warn(`could not list apps: ${catalog.error.message}`);
+      return EMPTY_CATALOG;
+    }
+    latest = catalog.data;
+    return catalog.data;
+  };
+  const askUser = async (
+    target: ToolTarget,
+    args: Readonly<Record<string, unknown>>,
+    signal: AbortSignal,
+  ): Promise<UserAnswer> => {
+    try {
+      const answer = await server.elicitInput(
+        {
+          mode: "form",
+          message: `Allow the assistant to call "${target.title}" (${target.action}) of ${target.appName} (${target.appId}) with these arguments?\n\n${JSON.stringify(args, null, 2)}`,
+          requestedSchema: { type: "object", properties: {} },
+        },
+        { signal },
+      );
+      return answer.action === "accept"
+        ? { _tag: "Approved" }
+        : { _tag: "Declined" };
+    } catch (cause) {
+      return { _tag: "AskFailed", cause };
+    }
+  };
+  const callAction = async (
+    target: ToolTarget,
+    args: Readonly<Record<string, unknown>>,
+    signal: AbortSignal,
+  ): Promise<CallToolResult> => {
+    if (target.confirmation === "prompt" && promptAsker() === "bridge") {
+      const answer = await askUser(target, args, signal);
+      switch (answer._tag) {
+        case "Approved":
+          break;
+        case "Declined":
+          return errorResult(
+            "The user declined this call, so it was not made. Do not call it again unless the user asks.",
+          );
+        case "AskFailed":
+          return errorResult(
+            `Could not ask the user to approve this call, so it was not made: ${String(answer.cause)}`,
+          );
+      }
+    }
+    const outcome = await client.invoke(
+      target.appId,
+      target.action,
+      JSON.stringify(args),
+      { signal },
+    );
+    return callResult(outcome, target.appName);
   };
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...MANAGEMENT_TOOLS, ...(await refresh()).tools],
@@ -52,13 +110,7 @@ export function createBridgeServer(
           ErrorCode.InvalidParams,
           `Unknown tool: ${params.name}`,
         );
-      const outcome = await client.invoke(
-        target.appId,
-        target.action,
-        JSON.stringify(args),
-        { signal },
-      );
-      return callResult(outcome, target.appName);
+      return callAction(target, args, signal);
     },
   );
   const announce = (): void => {

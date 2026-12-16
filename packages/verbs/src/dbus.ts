@@ -4,13 +4,9 @@ import { BusFailed } from "./errors.ts";
 import { isPlainObject } from "./json.ts";
 import { err, ok, type Result } from "./result.ts";
 
-/** The dbus-next classes this library uses. */
 export const { Message, Variant, MessageType, DBusError } = dbus;
-/** A connection to a message bus. */
 export type Bus = dbus.MessageBus;
-/** A D-Bus message. */
 export type DBusMessage = dbus.Message;
-/** A D-Bus variant. */
 export type VariantValue = dbus.Variant;
 
 const DBUS_NAME = "org.freedesktop.DBus";
@@ -26,7 +22,6 @@ export interface BusOptions {
   readonly busAddress?: string;
 }
 
-/** Connects to the session bus. */
 export function openBus({
   busAddress,
 }: BusOptions): Promise<Result<Bus, BusFailed>> {
@@ -61,7 +56,6 @@ function defaultBusAddress(): string | undefined {
   return existsSync(socket) ? `unix:path=${socket}` : undefined;
 }
 
-/** A parsed `a{sv}` dictionary. */
 export type Vardict = ReadonlyMap<string, VariantValue>;
 
 function parseVardict(value: unknown): Vardict | undefined {
@@ -74,7 +68,6 @@ function parseVardict(value: unknown): Vardict | undefined {
   return new Map(entries);
 }
 
-/** The value of a key of type `s`, or undefined when it is missing or of another type. */
 export function vardictString(dict: Vardict, key: string): string | undefined {
   const variant = dict.get(key);
   const value: unknown = variant?.value;
@@ -83,7 +76,6 @@ export function vardictString(dict: Vardict, key: string): string | undefined {
     : undefined;
 }
 
-/** The value of a key of type `b`, or undefined when it is missing or of another type. */
 export function vardictBoolean(
   dict: Vardict,
   key: string,
@@ -109,10 +101,8 @@ interface Bodies {
   "a(sa{sv})": readonly [ReadonlyArray<readonly [string, Vardict]>];
 }
 
-/** A D-Bus signature whose message bodies {@link parseBody} can parse. */
 export type BodySignature = keyof Bodies;
 
-/** The parsed body of a message with signature `S`. */
 export type Body<S extends BodySignature> = Bodies[S];
 
 type BodyParsers = {
@@ -176,10 +166,6 @@ const BODY_PARSERS: BodyParsers = {
   },
 };
 
-/**
- * Parses a message body, checking its signature and shape. Returns
- * undefined when the message has another signature.
- */
 export function parseBody<S extends BodySignature>(
   msg: DBusMessage,
   signature: S,
@@ -190,7 +176,6 @@ export function parseBody<S extends BodySignature>(
   return parse(body);
 }
 
-/** A method call to send. */
 export interface MethodCall {
   readonly destination: string;
   readonly path: string;
@@ -200,13 +185,11 @@ export interface MethodCall {
   readonly body?: readonly unknown[];
 }
 
-/** How a method call ended: a reply, a D-Bus error reply, or a failure of the bus connection. */
 export type MethodOutcome =
   | { readonly _tag: "reply"; readonly message: DBusMessage }
   | { readonly _tag: "error"; readonly name: string; readonly text: string }
   | { readonly _tag: "bus-failed"; readonly cause: unknown };
 
-/** Calls a method; an error reply or a failure of the bus becomes a value. */
 export function callMethod(
   bus: Bus,
   { signature, body, ...call }: MethodCall,
@@ -240,7 +223,6 @@ export function callMethod(
   });
 }
 
-/** Calls a method of the bus daemon. */
 export function callBusDaemon(
   bus: Bus,
   member: string,
@@ -257,7 +239,6 @@ export function callBusDaemon(
   });
 }
 
-/** Calls a method of the bus daemon and parses its reply; any failure is a {@link BusFailed}. */
 export async function callBusDaemonFor<S extends BodySignature>(
   bus: Bus,
   member: string,
@@ -287,7 +268,6 @@ export async function callBusDaemonFor<S extends BodySignature>(
   }
 }
 
-/** Replies to a method call with a D-Bus error. */
 export function replyError(
   bus: Bus,
   call: DBusMessage,
@@ -298,7 +278,6 @@ export function replyError(
   bus.send(Message.newError(call as unknown as string, name, text));
 }
 
-/** Replies to a method call with a return value. */
 export function replyReturn(
   bus: Bus,
   call: DBusMessage,
@@ -308,21 +287,22 @@ export function replyReturn(
   bus.send(Message.newMethodReturn(call, signature, [...body]));
 }
 
-/** Follows the unique owner of a well-known bus name; `""` while it has none. */
 export class NameOwnerWatcher {
-  #owner = "";
+  #owner: string | undefined;
   readonly #rule: string;
 
   constructor(
     readonly bus: Bus,
     readonly name: string,
-    readonly onChange: (newOwner: string, oldOwner: string) => void = () =>
-      undefined,
+    readonly onChange: (
+      newOwner: string | undefined,
+      oldOwner: string | undefined,
+    ) => void = () => undefined,
   ) {
     this.#rule = `type='signal',sender='${DBUS_NAME}',path='${DBUS_PATH}',interface='${DBUS_NAME}',member='NameOwnerChanged',arg0='${name}'`;
   }
 
-  get owner(): string {
+  get owner(): string | undefined {
     return this.#owner;
   }
 
@@ -339,7 +319,6 @@ export class NameOwnerWatcher {
     if (body && body[0] === this.name) this.#set(body[2]);
   };
 
-  // Subscribing before GetNameOwner means no owner change is missed.
   async start(): Promise<Result<void, BusFailed>> {
     this.bus.on("message", this.#listener);
     const added = await callBusDaemonFor(
@@ -365,7 +344,8 @@ export class NameOwnerWatcher {
     return ok();
   }
 
-  #set(owner: string): void {
+  #set(uniqueName: string): void {
+    const owner = uniqueName === "" ? undefined : uniqueName;
     if (owner === this.#owner) return;
     const old = this.#owner;
     this.#owner = owner;

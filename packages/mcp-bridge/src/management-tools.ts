@@ -1,11 +1,19 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import type { Client } from "@verbs/verbs";
+import {
+  err,
+  ok,
+  type ChooseAppError,
+  type Client,
+  type RequestConnectionError,
+  type Result,
+} from "@verbs/verbs";
 import { errorResult } from "./call-result.ts";
+import { casesHandled } from "./cases-handled.ts";
 
 const LIST_APPS = "verbs_list_apps";
 const REQUEST_CONNECTION = "verbs_request_connection";
+const MAX_REASON_LENGTH = 256;
 
-/** Tools that let the assistant find apps and connect to them itself. */
 export const MANAGEMENT_TOOLS: readonly Tool[] = [
   {
     name: LIST_APPS,
@@ -30,7 +38,7 @@ export const MANAGEMENT_TOOLS: readonly Tool[] = [
         },
         reason: {
           type: "string",
-          maxLength: 256,
+          maxLength: MAX_REASON_LENGTH,
           description: "Why you want to connect, shown to the user.",
         },
       },
@@ -64,53 +72,93 @@ async function listApps(client: Client): Promise<CallToolResult> {
   );
 }
 
-const stringArgument = (
+class InvalidToolArguments extends Error {
+  readonly _tag = "InvalidToolArguments" as const;
+}
+
+type ConnectionTarget =
+  | { readonly _tag: "App"; readonly appId: string }
+  | { readonly _tag: "UserChooses" };
+
+interface RequestConnectionArguments {
+  readonly target: ConnectionTarget;
+  readonly reason: string;
+}
+
+function parseRequestConnectionArguments(
   args: Readonly<Record<string, unknown>>,
-  key: string,
-): string | undefined => {
-  const value = args[key];
-  return typeof value === "string" ? value : undefined;
-};
+): Result<RequestConnectionArguments, InvalidToolArguments> {
+  const { app_id: appId, reason } = args;
+  if (typeof reason !== "string" || reason === "")
+    return err(
+      new InvalidToolArguments(
+        "Give a reason: the user sees it in the prompt.",
+      ),
+    );
+  if (reason.length > MAX_REASON_LENGTH)
+    return err(
+      new InvalidToolArguments(
+        `The reason is longer than ${MAX_REASON_LENGTH} characters.`,
+      ),
+    );
+  if (appId === undefined || appId === "")
+    return ok({ target: { _tag: "UserChooses" }, reason });
+  if (typeof appId !== "string")
+    return err(
+      new InvalidToolArguments(
+        "app_id must be a string from verbs_list_apps, or left out.",
+      ),
+    );
+  return ok({ target: { _tag: "App", appId }, reason });
+}
+
+function connectionFailureText(
+  error: RequestConnectionError | ChooseAppError,
+): string {
+  switch (error._tag) {
+    case "Denied":
+      return "The user denied the connection. Do not ask again unless the user wants you to.";
+    case "NotRunning":
+      return "The app is not running. Ask the user to open it, then try again.";
+    case "InvalidAppId":
+      return `${error.message}. Use an app ID from verbs_list_apps.`;
+    case "AccessDenied":
+    case "InvalidArgs":
+    case "LimitsExceeded":
+    case "PromptUnavailable":
+    case "Cancelled":
+    case "RequestFailed":
+    case "BusFailed":
+    case "BrokerGone":
+    case "BrokerError":
+    case "InvalidReply":
+    case "ClientClosed":
+    case "NameRejected":
+      return `Could not connect: ${error.message}`;
+    default:
+      return casesHandled(error);
+  }
+}
 
 async function requestConnection(
   client: Client,
   args: Readonly<Record<string, unknown>>,
   signal: AbortSignal,
 ): Promise<CallToolResult> {
-  const reason = stringArgument(args, "reason");
-  if (reason === undefined)
-    return errorResult("Give a reason: the user sees it in the prompt.");
-  const connected = await client.requestConnection(
-    stringArgument(args, "app_id") ?? "",
-    { reason, signal },
-  );
-  if (connected.success)
-    return text(
-      `Connected to ${connected.data.appId}. Its approved actions are now tools.`,
-    );
-  switch (connected.error._tag) {
-    case "Denied":
-      return errorResult(
-        "The user denied the connection. Do not ask again unless the user wants you to.",
-      );
-    case "NotRunning":
-      return errorResult(
-        "The app is not running. Ask the user to open it, then try again.",
-      );
-    default:
-      return errorResult(`Could not connect: ${connected.error.message}`);
-  }
+  const parsed = parseRequestConnectionArguments(args);
+  if (!parsed.success) return errorResult(parsed.error.message);
+  const { target, reason } = parsed.data;
+  const connected =
+    target._tag === "App"
+      ? await client.requestConnection(target.appId, { reason, signal })
+      : await client.chooseApp(reason, { signal });
+  return connected.success
+    ? text(
+        `Connected to ${connected.data.appId}. Its approved actions are now tools.`,
+      )
+    : errorResult(connectionFailureText(connected.error));
 }
 
-/**
- * Runs a management tool.
- *
- * @param client - The Verbs client.
- * @param name - The tool name.
- * @param args - The tool's arguments.
- * @param signal - Aborted when the MCP client cancels the call.
- * @returns The tool result, or undefined when `name` is not a management tool.
- */
 export function callManagementTool(
   client: Client,
   name: string,

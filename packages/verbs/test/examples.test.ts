@@ -7,7 +7,8 @@ import {
   fail,
   fromJsonSchema,
 } from "../src/index.ts";
-import { describeDBus, FakeBroker } from "./helpers.ts";
+import { describeDBus } from "./bus.ts";
+import { FakeBroker } from "./fake-broker.ts";
 
 describeDBus("examples", () => {
   test("hello world", async () => {

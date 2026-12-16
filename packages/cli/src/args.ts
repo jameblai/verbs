@@ -1,9 +1,11 @@
 import { parseArgs } from "node:util";
-import { err, ok, type Result } from "./result.ts";
-import { UsageError } from "./errors.ts";
+import { err, ok, type Result } from "@verbs/verbs";
 import { callArguments } from "./call-arguments.ts";
+import { UsageError } from "./errors.ts";
+import type { OutputFormat } from "./output.ts";
 
-/** What `verbs` was asked to do. */
+export const DEFAULT_APP_ID = "nz.blair.VerbsCli";
+
 export type Command =
   | { readonly kind: "help" }
   | { readonly kind: "apps" }
@@ -23,14 +25,12 @@ export type Command =
       readonly reason: string | undefined;
     };
 
-/** A parsed command line. */
 export interface Invocation {
   readonly command: Command;
-  readonly json: boolean;
-  readonly name: string | undefined;
+  readonly output: OutputFormat;
+  readonly appId: string;
 }
 
-/** The usage text printed by `verbs --help`. */
 export const USAGE = `Usage: verbs [--app-id ID] [--json] <command>
 
 Commands:
@@ -43,7 +43,7 @@ Commands:
   settings                                Show the broker's settings window
 
 Options:
-  --app-id ID   The app ID to call the broker as
+  --app-id ID   The app ID to call the broker as (default ${DEFAULT_APP_ID})
   --json        Print results and errors as JSON
   -h, --help    Show this help
 `;
@@ -60,7 +60,6 @@ type Values = ReturnType<
   typeof parseArgs<{ options: typeof options; allowPositionals: true }>
 >["values"];
 
-/** Parses the arguments after `verbs`. */
 export function parseInvocation(
   argv: readonly string[],
 ): Result<Invocation, UsageError> {
@@ -79,8 +78,8 @@ export function parseInvocation(
   if (!command.success) return command;
   return ok({
     command: command.data,
-    json: values.json ?? false,
-    name: values["app-id"],
+    output: values.json ? "json" : "text",
+    appId: values["app-id"] ?? DEFAULT_APP_ID,
   });
 }
 

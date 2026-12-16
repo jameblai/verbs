@@ -1,5 +1,8 @@
 import {
   connectClient,
+  err,
+  ok,
+  type Result,
   isConnectClientError,
   type ActionDefinition,
   type AppInfo,
@@ -10,9 +13,7 @@ import {
 } from "@verbs/verbs";
 import type { Command } from "./args.ts";
 import { Interrupted, type CliError } from "./errors.ts";
-import { err, ok, type Result } from "./result.ts";
 
-/** What a command produced. */
 export type Outcome =
   | { readonly kind: "apps"; readonly apps: readonly AppInfo[] }
   | { readonly kind: "settings" }
@@ -23,13 +24,12 @@ export type Outcome =
 
 type BrokerCommand = Exclude<Command, { readonly kind: "help" }>;
 
-/** Connects to the broker, runs a command and closes the connection. Aborting `signal` cancels it. */
 export async function run(
   command: BrokerCommand,
-  name: string | undefined,
+  appId: string,
   signal: AbortSignal,
 ): Promise<Result<Outcome, CliError>> {
-  const connecting = connect(name);
+  const connecting = connect(appId);
   const client = await interruptible(signal, connecting);
   if (!client.success) {
     void connecting.then((late) =>
@@ -106,10 +106,10 @@ function map<T, E>(
 }
 
 async function connect(
-  name: string | undefined,
+  name: string,
 ): Promise<Result<Client, ConnectClientError>> {
   try {
-    return ok(await connectClient(name === undefined ? {} : { name }));
+    return ok(await connectClient({ name }));
   } catch (error) {
     if (isConnectClientError(error)) return err(error);
     throw error;

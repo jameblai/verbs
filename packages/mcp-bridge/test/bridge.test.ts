@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  ElicitRequestSchema,
+  ToolListChangedNotificationSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   connectClient,
   createProvider,
@@ -24,6 +27,7 @@ const BROKER =
   join(import.meta.dir, "../../../target/debug/verbs-broker");
 const NOTES = "org.example.Notes";
 const tool = (action: string) => `org_example_Notes__${action}`;
+let archived = 0;
 
 const actions = {
   search: defineAction({
@@ -45,7 +49,10 @@ const actions = {
   archive: defineAction({
     input: fromJsonSchema({ type: "object" }),
     confirmation: "prompt",
-    handler: () => "archived",
+    handler: () => {
+      archived++;
+      return "archived";
+    },
   }),
   share: defineAction({
     input: fromJsonSchema<{ to: string }>({
@@ -92,6 +99,31 @@ describeDBus("verbs-mcp over stdio", () => {
   let provider: Provider | undefined;
   let probe: Client | undefined;
   const mcp = new McpClient({ name: "test", version: "0" });
+  const asker = new McpClient(
+    { name: "asker", version: "0" },
+    { capabilities: { elicitation: {} } },
+  );
+  const elicitations: string[] = [];
+  let elicitationAnswer: "accept" | "decline" = "decline";
+  asker.setRequestHandler(ElicitRequestSchema, ({ params }) => {
+    elicitations.push(params.message);
+    return { action: elicitationAnswer };
+  });
+  const bridgeTransport = () =>
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [
+        join(import.meta.dir, "../src/main.ts"),
+        "--app-id",
+        "org.example.Assistant",
+      ],
+      env: Object.fromEntries(
+        Object.entries(process.env).flatMap(([key, value]) =>
+          value === undefined ? [] : [[key, value]],
+        ),
+      ),
+      stderr: "inherit",
+    });
   let listChanges = 0;
 
   const startVerbs = async (prompter: string): Promise<void> => {
@@ -138,26 +170,13 @@ describeDBus("verbs-mcp over stdio", () => {
     mcp.setNotificationHandler(ToolListChangedNotificationSchema, () => {
       listChanges++;
     });
-    await mcp.connect(
-      new StdioClientTransport({
-        command: process.execPath,
-        args: [
-          join(import.meta.dir, "../src/main.ts"),
-          "--app-id",
-          "org.example.Assistant",
-        ],
-        env: Object.fromEntries(
-          Object.entries(process.env).flatMap(([key, value]) =>
-            value === undefined ? [] : [[key, value]],
-          ),
-        ),
-        stderr: "inherit",
-      }),
-    );
+    await mcp.connect(bridgeTransport());
+    await asker.connect(bridgeTransport());
   });
 
   afterAll(async () => {
     await mcp.close();
+    await asker.close();
     await probe?.close();
     await stopVerbs();
     rmSync(dir, { recursive: true, force: true });
@@ -172,6 +191,18 @@ describeDBus("verbs-mcp over stdio", () => {
     expect(textOf(await call("verbs_list_apps"))).toContain(
       "Notes (org.example.Notes), not connected, running",
     );
+  });
+
+  test("refuses connection requests with malformed arguments", async () => {
+    const wrongType = await call("verbs_request_connection", {
+      app_id: 5,
+      reason: "To find notes",
+    });
+    expect(wrongType.isError).toBe(true);
+    expect(textOf(wrongType)).toContain("app_id must be a string");
+    const noReason = await call("verbs_request_connection", { app_id: NOTES });
+    expect(noReason.isError).toBe(true);
+    expect(textOf(noReason)).toContain("Give a reason");
   });
 
   test("connects on request and announces the new tools", async () => {
@@ -209,6 +240,41 @@ describeDBus("verbs-mcp over stdio", () => {
       content: [{ type: "text", text: "disk full" }],
       isError: true,
     });
+  });
+
+  test("without elicitation the assistant is told to ask, and a prompt-level call runs at once", async () => {
+    const before = archived;
+    expect(await call(tool("archive"))).toEqual({
+      content: [{ type: "text", text: "archived" }],
+    });
+    expect(archived).toBe(before + 1);
+  });
+
+  test("with elicitation the bridge asks the user before a prompt-level call", async () => {
+    const { tools } = await asker.listTools();
+    expect(
+      tools.find((t) => t.name === tool("archive"))?.description,
+    ).toStartWith("Calling this tool asks the user for permission first.");
+    const before = archived;
+    const asked = elicitations.length;
+    const declined = await asker.callTool({
+      name: tool("archive"),
+      arguments: { note: "n1" },
+    });
+    expect(declined.isError).toBe(true);
+    expect(textOf(declined)).toContain("The user declined this call");
+    expect(archived).toBe(before);
+    expect(elicitations).toHaveLength(asked + 1);
+    const message = elicitations.at(-1) ?? "";
+    for (const part of ["archive", "Notes", NOTES, '"note": "n1"'])
+      expect(message).toContain(part);
+    elicitationAnswer = "accept";
+    expect(
+      await asker.callTool({ name: tool("archive"), arguments: {} }),
+    ).toEqual({ content: [{ type: "text", text: "archived" }] });
+    expect(archived).toBe(before + 1);
+    await asker.callTool({ name: tool("search"), arguments: { query: "x" } });
+    expect(elicitations).toHaveLength(asked + 2);
   });
 
   test("a cancelled call ends at once and leaves the bridge usable", async () => {

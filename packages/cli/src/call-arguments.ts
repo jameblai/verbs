@@ -1,11 +1,6 @@
-import { err, ok, type Result } from "./result.ts";
+import { err, ok, type Result } from "@verbs/verbs";
 import { UsageError } from "./errors.ts";
 
-/**
- * Builds the JSON object text for `verbs call` from a JSON argument or from
- * `--arg key=value` (a string) and `--arg key:=JSON` pairs. JSON is passed on
- * as written so that big numbers stay exact.
- */
 export function callArguments(
   json: string | undefined,
   pairs: readonly string[],
@@ -43,21 +38,27 @@ function parsePair(
     return ok([pair.slice(0, equals), JSON.stringify(value)]);
   const key = pair.slice(0, equals - 1);
   if (key === "") return err(new UsageError(`--arg needs a key: ${pair}`));
-  return parseJson(value) === undefined
-    ? err(new UsageError(`--arg ${key}:= is not JSON: ${value}`))
-    : ok([key, value]);
+  return parseJson(value).success
+    ? ok([key, value])
+    : err(new UsageError(`--arg ${key}:= is not JSON: ${value}`));
 }
 
 function isJsonObject(text: string): boolean {
-  const value = parseJson(text);
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  const parsed = parseJson(text);
+  return (
+    parsed.success &&
+    typeof parsed.data === "object" &&
+    parsed.data !== null &&
+    !Array.isArray(parsed.data)
+  );
 }
 
-function parseJson(text: string): unknown {
+function parseJson(text: string): Result<unknown, SyntaxError> {
   try {
-    const value: unknown = JSON.parse(text);
-    return value;
-  } catch {
-    return undefined;
+    return ok(JSON.parse(text));
+  } catch (error) {
+    return err(
+      error instanceof SyntaxError ? error : new SyntaxError(String(error)),
+    );
   }
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ActionDefinition } from "@verbs/verbs";
-import { actionTool } from "../src/action-tool.ts";
+import { actionTool, type PromptAsker } from "../src/action-tool.ts";
 
 const app = { appId: "org.example.Mail", name: "Mail" };
 const send: ActionDefinition = {
@@ -15,8 +15,11 @@ const send: ActionDefinition = {
   execution: { taskSupport: "required" },
 };
 
-const tool = (action: ActionDefinition) => {
-  const result = actionTool("org_example_Mail__send", app, action);
+const tool = (
+  action: ActionDefinition,
+  promptAsker: PromptAsker = "assistant",
+) => {
+  const result = actionTool("org_example_Mail__send", app, action, promptAsker);
   if (!result.success) throw result.error;
   return result.data;
 };
@@ -40,6 +43,12 @@ test("prompt asks the assistant to ask the user first", () => {
   );
 });
 
+test("prompt says the call asks the user when the bridge asks", () => {
+  expect(
+    tool({ ...send, confirmation: "prompt" }, "bridge").description,
+  ).toStartWith("Calling this tool asks the user for permission first.");
+});
+
 test("always, or no level, says the system asks the user", () => {
   for (const action of [send, { ...send, confirmation: "always" as const }])
     expect(tool(action).description).toStartWith(
@@ -56,6 +65,11 @@ test("falls back to the annotation title, then the name", () => {
 });
 
 test("rejects definitions MCP cannot read", () => {
-  const result = actionTool("t", app, { ...send, icons: "icon.png" });
+  const result = actionTool(
+    "t",
+    app,
+    { ...send, icons: "icon.png" },
+    "assistant",
+  );
   expect(result.success || result.error._tag).toBe("InvalidTool");
 });

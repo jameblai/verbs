@@ -76,16 +76,15 @@ describeDBus("verbs", () => {
       });
     });
 
-    test("without an app ID the broker denies access", async () => {
+    test("without --app-id it calls the broker as nz.blair.VerbsCli", async () => {
       const run = await verbs(["apps", "--json"]);
-      expect(run.code).toBe(5);
-      expect(JSON.parse(run.stderr)).toMatchObject({
-        _tag: "AccessDenied",
-        method: "ListApps",
-      });
+      expect(run.code).toBe(0);
+      expect(JSON.parse(run.stdout)).toContainEqual(
+        expect.objectContaining({ appId: HELLO, connected: false }),
+      );
     });
 
-    test("settings opens the settings window, also without an app ID", async () => {
+    test("settings opens the settings window", async () => {
       expect(await verbs(["settings"])).toEqual({
         code: 0,
         stdout: "",

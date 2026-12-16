@@ -6,41 +6,78 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import type { Result } from "@verbs/verbs";
+import { err, ok, type Result } from "@verbs/verbs";
 import { z } from "zod";
-import { Note } from "./notes.ts";
+import type { Note } from "./notes.ts";
 
-/**
- * Reads the notes saved at `path`. A missing file holds no notes.
- *
- * @param path - The JSON file.
- * @returns The notes, or why they could not be read.
- */
-export function readNotes(path: string): Result<Note[], string> {
-  if (!existsSync(path)) return { success: true, data: [] };
+const NoteRecord = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  trashed: z.boolean(),
+  sharedWith: z.array(z.string()),
+  updatedAt: z.iso.datetime(),
+});
+
+export class NotesFileUnreadable extends Error {
+  readonly _tag = "NotesFileUnreadable" as const;
+
+  constructor(
+    readonly path: string,
+    cause: unknown,
+  ) {
+    super(`Cannot read ${path}: ${String(cause)}`, { cause });
+  }
+}
+
+export class NotesFileInvalid extends Error {
+  readonly _tag = "NotesFileInvalid" as const;
+
+  constructor(
+    readonly path: string,
+    readonly detail: string,
+  ) {
+    super(`${path} does not hold notes: ${detail}`);
+  }
+}
+
+export class NotesFileUnwritable extends Error {
+  readonly _tag = "NotesFileUnwritable" as const;
+
+  constructor(
+    readonly path: string,
+    cause: unknown,
+  ) {
+    super(`Cannot save ${path}: ${String(cause)}`, { cause });
+  }
+}
+
+export function readNotes(
+  path: string,
+): Result<Note[], NotesFileUnreadable | NotesFileInvalid> {
+  if (!existsSync(path)) return ok([]);
   let json: unknown;
   try {
     json = JSON.parse(readFileSync(path, "utf8"));
   } catch (error) {
-    return { success: false, error: `Cannot read ${path}: ${String(error)}` };
+    return err(new NotesFileUnreadable(path, error));
   }
-  const parsed = z.array(Note).safeParse(json);
+  const parsed = z.array(NoteRecord).safeParse(json);
   return parsed.success
-    ? { success: true, data: parsed.data }
-    : {
-        success: false,
-        error: `${path} does not hold notes: ${z.prettifyError(parsed.error)}`,
-      };
+    ? ok(parsed.data)
+    : err(new NotesFileInvalid(path, z.prettifyError(parsed.error)));
 }
 
-/**
- * Saves `notes` to `path`, replacing the file in one step.
- *
- * @param path - The JSON file.
- * @param notes - Every note.
- */
-export function writeNotes(path: string, notes: readonly Note[]): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(`${path}.new`, JSON.stringify(notes, null, 2));
-  renameSync(`${path}.new`, path);
+export function writeNotes(
+  path: string,
+  notes: readonly Note[],
+): Result<void, NotesFileUnwritable> {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(`${path}.new`, JSON.stringify(notes, null, 2));
+    renameSync(`${path}.new`, path);
+    return ok();
+  } catch (error) {
+    return err(new NotesFileUnwritable(path, error));
+  }
 }

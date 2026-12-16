@@ -1,50 +1,38 @@
-import { z } from "zod";
+export interface Note {
+  readonly id: string;
+  readonly title: string;
+  readonly body: string;
+  readonly trashed: boolean;
+  readonly sharedWith: readonly string[];
+  readonly updatedAt: string;
+}
 
-/** A note as the app stores it. */
-export const Note = z.object({
-  id: z.string(),
-  title: z.string(),
-  body: z.string(),
-  trashed: z.boolean(),
-  sharedWith: z.array(z.string()),
-  updatedAt: z.iso.datetime(),
-});
-
-/** A note as the app stores it. */
-export type Note = z.infer<typeof Note>;
-
-/** Changes to a note's text; a missing field stays as it was. */
 export interface NoteChanges {
   readonly title?: string | undefined;
   readonly body?: string | undefined;
 }
 
-/** The notes, in memory. Methods given an unknown ID change nothing and return `undefined`. */
 export interface NotesStore {
-  /** Every note, trashed ones included, most recently changed first. */
   list(): Note[];
   get(id: string): Note | undefined;
-  /** Notes outside the trash whose title or body contains `query`, ignoring case. */
   search(query: string): Note[];
   create(title: string, body: string): Note;
   edit(id: string, changes: NoteChanges): Note | undefined;
   trash(id: string): Note | undefined;
   restore(id: string): Note | undefined;
   share(id: string, email: string): Note | undefined;
-  /** Deletes the notes in the trash for good and returns how many there were. */
   emptyTrash(): number;
 }
 
-/**
- * Creates a store holding `initial`.
- *
- * @param initial - The notes to start with.
- * @param onChange - Called with every note after each change, to save and show them.
- * @returns The store.
- */
+export interface NotesStoreDependencies {
+  readonly now: () => Date;
+  readonly newNoteId: () => string;
+  readonly onChange: (notes: Note[]) => void;
+}
+
 export function createNotesStore(
   initial: readonly Note[],
-  onChange: (notes: Note[]) => void = () => {},
+  { now, newNoteId, onChange }: NotesStoreDependencies,
 ): NotesStore {
   const notes = new Map(initial.map((note) => [note.id, note]));
   const list = (): Note[] =>
@@ -52,7 +40,7 @@ export function createNotesStore(
       b.updatedAt.localeCompare(a.updatedAt),
     );
   const save = (note: Note): Note => {
-    const saved = { ...note, updatedAt: new Date().toISOString() };
+    const saved = { ...note, updatedAt: now().toISOString() };
     notes.set(saved.id, saved);
     onChange(list());
     return saved;
@@ -72,7 +60,7 @@ export function createNotesStore(
       ),
     create: (title, body) =>
       save({
-        id: crypto.randomUUID(),
+        id: newNoteId(),
         title,
         body,
         trashed: false,

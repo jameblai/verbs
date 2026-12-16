@@ -1,8 +1,16 @@
+import { err, ok, type Result } from "@verbs/verbs";
 import { z } from "zod";
 import type { Note } from "./notes.ts";
 
-/** A change the window asks the main process to make. */
-export const Command = z.discriminatedUnion("type", [
+export type Command =
+  | { readonly type: "load" }
+  | { readonly type: "create"; readonly title: string; readonly body: string }
+  | { readonly type: "trash"; readonly id: string }
+  | { readonly type: "restore"; readonly id: string }
+  | { readonly type: "emptyTrash" }
+  | { readonly type: "setSharing"; readonly enabled: boolean };
+
+const CommandMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("load") }),
   z.object({ type: z.literal("create"), title: z.string(), body: z.string() }),
   z.object({ type: z.literal("trash"), id: z.string() }),
@@ -11,17 +19,23 @@ export const Command = z.discriminatedUnion("type", [
   z.object({ type: z.literal("setSharing"), enabled: z.boolean() }),
 ]);
 
-/** A change the window asks the main process to make. */
-export type Command = z.infer<typeof Command>;
+export class InvalidCommand extends Error {
+  readonly _tag = "InvalidCommand" as const;
+}
 
-/** What the window shows. */
+export function parseCommand(input: unknown): Result<Command, InvalidCommand> {
+  const parsed = CommandMessage.safeParse(input);
+  return parsed.success
+    ? ok(parsed.data)
+    : err(new InvalidCommand(z.prettifyError(parsed.error)));
+}
+
 export interface View {
   readonly notes: readonly Note[];
   readonly sharing: boolean;
   readonly status: string;
 }
 
-/** What the preload script gives the window as `window.notes`. */
 export interface NotesApi {
   send(command: Command): Promise<View>;
   onView(listener: (view: View) => void): void;

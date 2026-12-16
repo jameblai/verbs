@@ -7,7 +7,8 @@ can watch an assistant work.
 | Action                                                               | Level    | Why (spec Section 7.1)                       |
 | -------------------------------------------------------------------- | -------- | -------------------------------------------- |
 | `list_notes`, `read_note`, `search_notes`                            | `none`   | Read-only                                    |
-| `create_note`, `edit_note`, `move_to_trash`, `restore_note`          | `prompt` | Changes saved notes in a way the user undoes |
+| `create_note`, `move_to_trash`, `restore_note`                       | `prompt` | Changes saved notes in a way the user undoes |
+| `edit_note`                                                          | `always` | Replaces text that cannot be got back        |
 | `empty_trash`                                                        | `always` | Destroys notes permanently                   |
 | `share_note`, only while **Enable sharing** is checked in the window | `always` | Reaches other people                         |
 
@@ -30,7 +31,7 @@ bun run --cwd examples/notes start            # builds and opens the window
 Then call it with the `verbs` command:
 
 ```sh
-alias verbs="bun $PWD/packages/cli/src/main.ts --app-id org.example.Script"
+alias verbs="bun $PWD/packages/cli/src/main.ts"
 verbs connect nz.blair.VerbsNotes --reason "Try the demo"
 verbs call nz.blair.VerbsNotes create_note --arg title=Groceries --arg body=Milk
 verbs call nz.blair.VerbsNotes list_notes

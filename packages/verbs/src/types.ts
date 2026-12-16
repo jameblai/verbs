@@ -10,7 +10,7 @@ export type JsonObject = { readonly [key: string]: JsonValue };
 /** A JSON Schema 2020-12 schema whose root has `type: "object"`, as used for `inputSchema` and `outputSchema`. */
 export type ObjectSchema = JsonObject & { readonly type: "object" };
 
-/** Behaviour hints (Section 5.1). Not guarantees. */
+/** Behaviour hints. Not guarantees. */
 export type ActionAnnotations = JsonObject & {
   readonly title?: string;
   readonly readOnlyHint?: boolean;
@@ -20,7 +20,7 @@ export type ActionAnnotations = JsonObject & {
 };
 
 /**
- * An action definition (Section 5.1). Mirrors the MCP `Tool`. Fields this
+ * An action definition. Mirrors the MCP `Tool`. Fields this
  * library does not know, such as `icons` and `_meta`, are passed on
  * unchanged.
  */
@@ -37,14 +37,14 @@ export type ActionDefinition = JsonObject & {
   readonly outputSchema?: ObjectSchema;
   /** Behaviour hints. */
   readonly annotations?: ActionAnnotations;
-  /** Absent means `"always"` (Section 7). */
+  /** Absent means `"always"`. */
   readonly confirmation?: Confirmation;
 };
 
 /** An MCP content block. */
 export type ContentBlock = JsonObject & { readonly type: string };
 
-/** A call result in the shape of an MCP `CallToolResult` (Section 5.4). */
+/** A call result in the shape of an MCP `CallToolResult`. */
 export type CallToolResult = JsonObject & {
   /** The result as MCP content blocks. */
   readonly content: readonly ContentBlock[];

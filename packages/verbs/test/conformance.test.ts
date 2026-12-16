@@ -9,22 +9,45 @@ import {
   defineAction,
   fromJsonSchema,
 } from "../src/index.ts";
-import { checkArguments } from "../src/json.ts";
-import { describeDBus, FakeBroker, nameOwner, unwrap } from "./helpers.ts";
+import { describeDBus, nameOwner } from "./bus.ts";
+import { FakeBroker } from "./fake-broker.ts";
+import { stringAt, unwrap } from "./result-assertions.ts";
 
 const dir = join(import.meta.dir, "../../../spec/conformance");
-const load = <T>(file: string): T =>
-  JSON.parse(readFileSync(join(dir, file), "utf8")) as T;
+const load = (file: string): unknown[] => {
+  const parsed: unknown = JSON.parse(readFileSync(join(dir, file), "utf8"));
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("cases" in parsed) ||
+    !Array.isArray(parsed.cases)
+  )
+    throw new Error(`${file} has no cases`);
+  return parsed.cases;
+};
 
-const { cases: argumentCases } = load<{
-  cases: { name: string; arguments: string; ok: boolean }[];
-}>("arguments.json");
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-describe("conformance: arguments.json (Section 9.3)", () => {
-  test("has cases", () => expect(argumentCases.length).toBeGreaterThan(0));
-  for (const c of argumentCases) {
-    test(c.name, () => expect(checkArguments(c.arguments).ok).toBe(c.ok));
-  }
+const argumentCases = load("arguments.json").map((c) => {
+  if (
+    !isRecord(c) ||
+    typeof c["arguments"] !== "string" ||
+    typeof c["ok"] !== "boolean"
+  )
+    throw new Error("arguments.json has a malformed case");
+  return { arguments: c["arguments"], ok: c["ok"] };
+});
+
+const actionCases = load("actions.json").map((c) => {
+  if (
+    !isRecord(c) ||
+    typeof c["name"] !== "string" ||
+    !Array.isArray(c["actions"]) ||
+    !isRecord(c["kept"])
+  )
+    throw new Error("actions.json has a malformed case");
+  return { name: c["name"], actions: c["actions"], kept: c["kept"] };
 });
 
 describeDBus("conformance: arguments.json over D-Bus (Section 9.3)", () => {
@@ -32,7 +55,7 @@ describeDBus("conformance: arguments.json over D-Bus (Section 9.3)", () => {
     const broker = await FakeBroker.start();
     broker.handlers["Invoke"] = (msg, br) => {
       br.reply(msg);
-      br.finished(msg.sender, msg.body[0], 0, {
+      br.finished(msg.sender, stringAt(msg.body, 0), 0, {
         result: new Variant("s", '{"content":[]}'),
       });
     };
@@ -40,7 +63,7 @@ describeDBus("conformance: arguments.json over D-Bus (Section 9.3)", () => {
       await using client = await connectClient();
       for (const c of argumentCases) {
         unwrap(await client.invoke("org.example.Mail", "send", c.arguments));
-        expect(broker.calls.at(-1)!.body[3]).toBe(c.arguments);
+        expect(broker.lastCall().body[3]).toBe(c.arguments);
       }
     } finally {
       await broker.stop();
@@ -83,14 +106,11 @@ describeDBus("conformance: arguments.json over D-Bus (Section 9.3)", () => {
 });
 
 describe("conformance: actions.json (Section 5.2)", () => {
-  const { cases } = load<{
-    cases: { name: string; actions: unknown[]; kept: Record<string, string> }[];
-  }>("actions.json");
-  test("has cases", () => expect(cases.length).toBeGreaterThan(0));
-  for (const c of cases) {
+  test("has cases", () => expect(actionCases.length).toBeGreaterThan(0));
+  for (const c of actionCases) {
     test(c.name, () => {
-      const kept: Record<string, string> = Object.fromEntries(
-        (parseActionList(JSON.stringify(c.actions)) ?? []).map((k) => [
+      const kept: Record<string, unknown> = Object.fromEntries(
+        unwrap(parseActionList(JSON.stringify(c.actions))).map((k) => [
           k.name,
           k.confirmation ?? "always",
         ]),

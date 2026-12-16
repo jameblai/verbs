@@ -1,33 +1,30 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import type { Client, ListAppsError, Result } from "@verbs/verbs";
-import { actionTool } from "./action-tool.ts";
+import {
+  ok,
+  type Client,
+  type Confirmation,
+  type ListAppsError,
+  type Result,
+} from "@verbs/verbs";
+import { actionTool, confirmationOf, type PromptAsker } from "./action-tool.ts";
 import { nameTools, type ActionRef } from "./tool-name.ts";
 
-/** An action a tool calls. */
 export interface ToolTarget extends ActionRef {
-  /** The provider's display name. */
   readonly appName: string;
+  readonly title: string;
+  readonly confirmation: Confirmation;
 }
 
-/** The tools for every approved action of every connected provider. */
 export interface Catalog {
-  /** The tools, in the order of `ListApps` and `ListActions`. */
   readonly tools: readonly Tool[];
-  /** The action each tool name calls. */
   readonly targets: ReadonlyMap<string, ToolTarget>;
 }
 
-/**
- * Lists the approved actions of every connected provider as MCP tools.
- * Providers whose actions cannot be listed, and actions that are not valid
- * MCP tools, are reported to `warn` and left out.
- *
- * @param client - The Verbs client.
- * @param warn - Receives what was left out and why.
- * @returns The catalog, or why the providers could not be listed.
- */
+export const EMPTY_CATALOG: Catalog = { tools: [], targets: new Map() };
+
 export async function loadCatalog(
   client: Pick<Client, "listApps" | "listActions">,
+  promptAsker: PromptAsker,
   warn: (message: string) => void,
 ): Promise<Result<Catalog, ListAppsError>> {
   const apps = await client.listApps();
@@ -46,6 +43,8 @@ export async function loadCatalog(
         appId: app.appId,
         action: definition.name,
         appName: app.name,
+        title: definition.title ?? definition.name,
+        confirmation: confirmationOf(definition),
         definition,
       }));
     warn(`left out ${app.appId}: ${actions.error.message}`);
@@ -58,6 +57,7 @@ export async function loadCatalog(
       name,
       { appId: target.appId, name: target.appName },
       definition,
+      promptAsker,
     );
     if (!tool.success) {
       warn(`left out ${tool.error.message}`);
@@ -66,5 +66,5 @@ export async function loadCatalog(
     tools.push(tool.data);
     targets.set(name, target);
   }
-  return { success: true, data: { tools, targets } };
+  return ok({ tools, targets });
 }

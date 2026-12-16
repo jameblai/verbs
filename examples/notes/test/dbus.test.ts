@@ -11,7 +11,7 @@ import {
   type Provider,
 } from "@verbs/verbs";
 import { APP_ID, notesActions } from "../src/actions.ts";
-import { createNotesStore } from "../src/notes.ts";
+import { deterministicNotesStore } from "./deterministic-store.ts";
 
 const describeDBus =
   process.env["VERBS_DBUS_TESTS"] === "1" ? describe : describe.skip;
@@ -30,7 +30,7 @@ const until = async (condition: () => Promise<boolean>): Promise<void> => {
 
 describeDBus("the notes provider behind the real broker", () => {
   const dir = mkdtempSync(join(tmpdir(), "verbs-notes-"));
-  const store = createNotesStore([]);
+  const store = deterministicNotesStore();
   let broker: Bun.Subprocess | undefined;
   let provider: Provider | undefined;
   let client: Client | undefined;
@@ -105,7 +105,7 @@ describeDBus("the notes provider behind the real broker", () => {
       read_note: "none",
       search_notes: "none",
       create_note: "prompt",
-      edit_note: "prompt",
+      edit_note: "always",
       move_to_trash: "prompt",
       restore_note: "prompt",
       empty_trash: "always",

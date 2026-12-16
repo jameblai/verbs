@@ -7,20 +7,15 @@ import type {
   InvokeError,
   Result,
 } from "@verbs/verbs";
+import { casesHandled } from "./cases-handled.ts";
 
-/**
- * Makes a tool result that tells the assistant a call failed.
- *
- * @param text - The explanation for the assistant.
- * @returns A result with `isError: true` and `text` as its only content.
- */
 export const errorResult = (text: string): CallToolResult => ({
   content: [{ type: "text", text }],
   isError: true,
 });
 
 const MAY_HAVE_RUN =
-  "The action may have run anyway, so check before calling it again.";
+  "The action may have run, so do not call it again without checking whether it did.";
 
 function failureText(error: InvokeError, appName: string): string {
   switch (error._tag) {
@@ -35,31 +30,28 @@ function failureText(error: InvokeError, appName: string): string {
     case "Cancelled":
       return `The call was cancelled. ${MAY_HAVE_RUN}`;
     case "RequestFailed":
-      return `The call failed${error.errorMessage ? `: ${error.errorMessage}` : ""}. ${MAY_HAVE_RUN}`;
+      return `The call failed${error.detail ? `: ${error.detail}` : ""}. ${MAY_HAVE_RUN}`;
     case "InvalidArgs":
       return `The system rejected the arguments: ${error.message}`;
     case "LimitsExceeded":
       return "Too many calls are waiting for the user. Wait for them to finish.";
-    case "InvalidAppId":
-    case "BusFailed":
     case "BrokerGone":
-    case "BrokerError":
-    case "InvalidReply":
+      return error.reason === "exited"
+        ? `The Verbs broker exited during the call. ${MAY_HAVE_RUN}`
+        : `The Verbs broker could not make the call: ${error.message}`;
+    case "BusFailed":
     case "ClientClosed":
+    case "InvalidReply":
+      return `The connection to the Verbs broker failed during the call: ${error.message}. ${MAY_HAVE_RUN}`;
+    case "InvalidAppId":
+    case "BrokerError":
     case "NameRejected":
       return `The Verbs broker could not make the call: ${error.message}`;
+    default:
+      return casesHandled(error);
   }
 }
 
-/**
- * Turns the outcome of `Client.invoke` into an MCP tool result. A provider's
- * result passes through as MCP reads it; Verbs failures become results with
- * `isError: true` and an explanation, never protocol errors.
- *
- * @param outcome - What `invoke` returned.
- * @param appName - The provider's display name, for explanations.
- * @returns The tool result.
- */
 export function callResult(
   outcome: Result<ActionResult, InvokeError>,
   appName: string,

@@ -5,12 +5,13 @@ actions, for scripts and testing. It runs with Bun and never prompts: the
 broker asks the user.
 
 ```sh
+verbs apps
+verbs connect org.example.Mail --reason "Send the nightly report"
+verbs actions org.example.Mail
+verbs call org.example.Mail send_email --arg to=ada@example.com --arg urgent:=true
+verbs call org.example.Mail send_email '{"to": "ada@example.com"}'
+verbs disconnect org.example.Mail
 verbs --app-id org.example.Script apps
-verbs --app-id org.example.Script connect org.example.Mail --reason "Send the nightly report"
-verbs --app-id org.example.Script actions org.example.Mail
-verbs --app-id org.example.Script call org.example.Mail send_email --arg to=ada@example.com --arg urgent:=true
-verbs --app-id org.example.Script call org.example.Mail send_email '{"to": "ada@example.com"}'
-verbs --app-id org.example.Script disconnect org.example.Mail
 ```
 
 | Command                                      | Does                                                                     |
@@ -27,8 +28,11 @@ Arguments to `call` are a JSON object, passed on as written, or built from
 
 Global options:
 
-- `--app-id ID` claims an app ID with `SetName`. Commands in a terminal often
-  have no app ID of their own, and the broker refuses callers without one.
+- `--app-id ID` claims an app ID with `SetName`, by default
+  `nz.blair.VerbsCli`. Commands in a terminal often have no app ID of their
+  own, and the broker refuses callers without one, so `verbs` always calls
+  `SetName`. Connections belong to the app ID, so scripts that should not
+  share them pass their own.
 - `--json` prints results as JSON on stdout and errors as a JSON object with
   the error's `_tag` and `message` on stderr.
 
@@ -36,16 +40,16 @@ Ctrl-C cancels an open `connect` or `call` request before exiting.
 
 ## Exit codes
 
-| Code | Meaning                                                                |
-| ---- | ---------------------------------------------------------------------- |
-| 0    | Success                                                                |
-| 1    | Any other failure, such as the broker not running                      |
-| 2    | Invalid command line or app ID                                         |
-| 3    | The user denied the request                                            |
-| 4    | The provider is not running                                            |
-| 5    | Access denied: no app ID, not connected, or the action is not approved |
-| 6    | The action ran but failed: its result has `isError: true`              |
-| 130  | Cancelled with Ctrl-C                                                  |
+| Code | Meaning                                                     |
+| ---- | ----------------------------------------------------------- |
+| 0    | Success                                                     |
+| 1    | Any other failure, such as the broker not running           |
+| 2    | Invalid command line or app ID                              |
+| 3    | The user denied the request                                 |
+| 4    | The provider is not running                                 |
+| 5    | Access denied: not connected, or the action is not approved |
+| 6    | The action ran but failed: its result has `isError: true`   |
+| 130  | Cancelled with Ctrl-C                                       |
 
 ## Tests
 

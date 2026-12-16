@@ -62,7 +62,7 @@ export type DefinitionWithoutName = {
   ]: ActionDefinition[K];
 };
 
-/** What a handler learns about a call (Section 9.4). */
+/** What a handler learns about a call. */
 export interface ActionContext {
   /** App ID of the calling client, for display and logging only. The broker has already checked access. */
   readonly callerAppId: string;
@@ -93,9 +93,9 @@ export interface ActionOptions<
   readonly input: Input;
   /** Schema for the structured result. Required for handlers that return objects. */
   readonly output?: Output;
-  /** Behaviour hints (Section 5.1). */
+  /** Behaviour hints. */
   readonly annotations?: ActionAnnotations;
-  /** Defaults to `"always"` (Section 7). */
+  /** Defaults to `"always"`. */
   readonly confirmation?: Confirmation;
   /**
    * Runs the action. A string becomes the text of the result. An object is

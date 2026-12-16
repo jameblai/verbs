@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connectClient, desktopEntry } from "@verbs/verbs";
 
-/** D-Bus tests run only inside `bun run test:dbus`, which sets VERBS_DBUS_TESTS=1, never against a real session. */
 export const describeDBus =
   process.env["VERBS_DBUS_TESTS"] === "1" ? describe : describe.skip;
 
@@ -20,14 +19,11 @@ const brokerPath =
   resolve(import.meta.dir, "../../../target/debug/verbs-broker");
 const mainPath = resolve(import.meta.dir, "../src/main.ts");
 
-/** A real broker on the test bus that answers every prompt the same way. */
 export interface Broker {
-  /** What the broker sent its settings window, a fake that only records it. */
   settingsInput(): string;
   stop(): Promise<void>;
 }
 
-/** Starts the broker with providers declared by desktop files, and waits until it owns its bus name. */
 export async function startBroker(
   prompter: "fixed:allow" | "fixed:deny",
   providers: readonly { appId: string; name: string }[],
@@ -86,7 +82,7 @@ async function waitForBroker(): Promise<void> {
   const client = await connectClient();
   try {
     const end = Date.now() + 10_000;
-    while (client.brokerOwner === "") {
+    while (client.brokerOwner === undefined) {
       if (Date.now() > end) throw new Error("the broker did not start");
       await Bun.sleep(20);
     }
@@ -95,14 +91,12 @@ async function waitForBroker(): Promise<void> {
   }
 }
 
-/** What a run of the CLI printed and how it exited. */
 export interface Run {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
 }
 
-/** Runs `verbs` with the given arguments. `whileRunning` gets the process, for example to send it SIGINT. */
 export async function verbs(
   args: readonly string[],
   whileRunning?: (process: Bun.Subprocess) => Promise<void>,

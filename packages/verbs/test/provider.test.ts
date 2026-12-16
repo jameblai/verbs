@@ -18,18 +18,18 @@ import {
 } from "../src/dbus.ts";
 import {
   describeDBus,
-  FakeBroker,
   nameOwner,
   newBus,
-  parseIntrospection,
   rawCall,
   rawDaemon,
   relayBus,
   releaseName,
   tick,
-  rejection,
   until,
-} from "./helpers.ts";
+} from "./bus.ts";
+import { FakeBroker } from "./fake-broker.ts";
+import { parseIntrospection } from "./introspection.ts";
+import { defined, rejection, stringAt } from "./result-assertions.ts";
 
 const APP_ID = "org.example.Test-App";
 const PATH = "/org/example/Test_App";
@@ -43,8 +43,9 @@ async function expectDBusError(
     () => undefined,
     (e: unknown) => e,
   );
-  expect(error).toBeInstanceOf(DBusError);
-  expect((error as InstanceType<typeof DBusError>).type).toBe(name);
+  if (!(error instanceof DBusError))
+    throw new Error(`expected a DBusError, got ${String(error)}`);
+  expect(error.type).toBe(name);
 }
 
 const gated = () => {
@@ -82,6 +83,7 @@ describeDBus("provider", () => {
     input: z.object({}),
     output: z.object({ n: z.number() }),
     confirmation: "prompt",
+    // SAFETY: deliberately lets typedResult return anything, to test the runtime check of the output schema.
     handler: () => typedResult() as never,
   });
   const boom = defineAction({
@@ -126,10 +128,18 @@ describeDBus("provider", () => {
       signature,
       body,
     });
-  const list = async (options: Record<string, unknown> = {}) =>
-    JSON.parse(
-      (await callAs(broker.bus, "ListActions", "a{sv}", [options])).body[0],
-    ) as { name: string }[];
+  const list = async (
+    options: Record<string, unknown> = {},
+  ): Promise<{ name: unknown }[]> => {
+    const reply = await callAs(broker.bus, "ListActions", "a{sv}", [options]);
+    const parsed: unknown = JSON.parse(stringAt(reply.body, 0));
+    if (!Array.isArray(parsed)) throw new Error("the action list is no array");
+    return parsed.map((action: unknown) => {
+      if (typeof action !== "object" || action === null || !("name" in action))
+        throw new Error("an action has no name");
+      return action;
+    });
+  };
   const invoke = (
     action: string,
     args: string,
@@ -215,7 +225,7 @@ describeDBus("provider", () => {
       },
     });
     await invoke("echo", '{"text":"again"}');
-    expect(seen[1]!.context).toMatchObject({
+    expect(defined(seen[1], "a second call").context).toMatchObject({
       callerAppId: "",
       activationToken: undefined,
     });
@@ -231,22 +241,23 @@ describeDBus("provider", () => {
       ["nope", "{}"],
       ["echo", "[1]"],
       ["echo", "not json"],
-    ])
+    ] as const)
       await expectDBusError(
-        invoke(action!, args!),
+        invoke(action, args),
         "org.freedesktop.DBus.Error.InvalidArgs",
       );
   });
 
   test("a throwing handler fails the call without leaking its message and reports it with the action's name", async () => {
-    const error = await invoke("boom", "{}").catch((e: Error) => e);
-    expect((error as InstanceType<typeof DBusError>).type).toBe(
-      "org.freedesktop.DBus.Error.Failed",
-    );
-    expect(String((error as Error).message)).not.toContain("secret");
+    const error = await invoke("boom", "{}").catch((e: unknown) => e);
+    if (!(error instanceof DBusError)) throw new Error("expected a DBusError");
+    expect(error.type).toBe("org.freedesktop.DBus.Error.Failed");
+    expect(error.message).not.toContain("secret");
     expect(errors).toHaveLength(1);
-    expect((errors[0]![0] as Error).message).toBe("secret detail");
-    expect(errors[0]![1]).toBe("boom");
+    const [reported, action] = defined(errors[0], "a reported error");
+    expect(reported).toBeInstanceOf(Error);
+    expect(reported).toMatchObject({ message: "secret detail" });
+    expect(action).toBe("boom");
   });
 
   test("an onError that throws does not stop the reply", async () => {
@@ -305,7 +316,8 @@ describeDBus("provider", () => {
     await provider.setActions({ echo });
     await until(() => broker.members().includes("NotifyActionsChanged"));
     expect(
-      broker.calls.find((c) => c.member === "NotifyActionsChanged")!.sender,
+      defined(broker.callsTo("NotifyActionsChanged")[0], "a notification")
+        .sender,
     ).toBe(owner);
     expect(await list()).toHaveLength(1);
   });
@@ -368,7 +380,7 @@ describeDBus("provider", () => {
     expect(context.signal.aborted).toBe(true);
     wait.release("late");
     await until(() => errors.length > 0);
-    expect(errors[0]![1]).toBe("wait");
+    expect(defined(errors[0], "a reported error")[1]).toBe("wait");
   });
 
   test("close releases the app ID and can be called twice", async () => {
@@ -415,7 +427,7 @@ describeDBus("provider", () => {
     await tick(200);
     expect(await cutOff.setActions({})).toBeUndefined();
     expect(busErrors.length).toBeGreaterThan(0);
-    expect(busErrors[0]![1]).toBeUndefined();
+    expect(defined(busErrors[0], "a bus error")[1]).toBeUndefined();
     await cutOff.close();
   });
 
@@ -424,8 +436,10 @@ describeDBus("provider", () => {
       join(import.meta.dir, "../../../spec/dbus/nz.blair.VerbsProvider1.xml"),
       "utf8",
     );
-    const expected = parseIntrospection(specXml)[IFACE];
-    expect(expected).toBeDefined();
+    const expected = defined(
+      parseIntrospection(specXml)[IFACE],
+      "the provider interface in the spec",
+    );
     const exported = parseIntrospection(
       (
         await callAs(
@@ -437,7 +451,7 @@ describeDBus("provider", () => {
         )
       ).body[0],
     );
-    expect(exported[IFACE]).toEqual(expected!);
+    expect(exported[IFACE]).toEqual(expected);
     expect(Object.keys(exported)).toContain("org.freedesktop.DBus.Properties");
   });
 });

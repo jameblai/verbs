@@ -9,13 +9,13 @@ export type BrokerMethod =
   | "Cancel"
   | "OpenSettings";
 
-/** A broker method that starts a request ended by a `Finished` signal (Section 9.1). */
+/** A broker method that starts a request ended by a `Finished` signal. */
 export type RequestMethod = "RequestConnection" | "Invoke";
 
-const detail = (text: string | undefined): string =>
-  text === undefined || text === "" ? "" : `: ${text}`;
+const suffix = (detail: string | undefined): string =>
+  detail === undefined || detail === "" ? "" : `: ${detail}`;
 
-/** An app ID that is not a valid D-Bus well-known bus name (Section 4.1). */
+/** An app ID that is not a valid D-Bus well-known bus name. */
 export class InvalidAppId extends Error {
   /** Discriminates this error in a union. */
   readonly _tag = "InvalidAppId" as const;
@@ -31,7 +31,7 @@ export class InvalidAppId extends Error {
 /**
  * The broker refused the call with `org.freedesktop.DBus.Error.AccessDenied`:
  * the client has no app ID, is not connected to the provider, or has not
- * approved the action, which includes actions that do not exist (Section 9.2).
+ * approved the action, which includes actions that do not exist.
  */
 export class AccessDenied extends Error {
   /** Discriminates this error in a union. */
@@ -39,20 +39,20 @@ export class AccessDenied extends Error {
 
   /**
    * @param method - The broker method that was refused.
-   * @param text - The broker's explanation.
+   * @param detail - The broker's explanation.
    */
   constructor(
     readonly method: BrokerMethod,
-    readonly text: string,
+    readonly detail: string,
   ) {
-    super(`the broker denied ${method}${detail(text)}`);
+    super(`the broker denied ${method}${suffix(detail)}`);
   }
 }
 
 /**
  * The broker refused the call with `org.freedesktop.DBus.Error.InvalidArgs`,
  * for example for arguments that are not a JSON object within the limits or
- * a `reason` over 256 characters (Section 10).
+ * a `reason` over 256 characters.
  */
 export class InvalidArgs extends Error {
   /** Discriminates this error in a union. */
@@ -60,19 +60,19 @@ export class InvalidArgs extends Error {
 
   /**
    * @param method - The broker method that was refused.
-   * @param text - The broker's explanation.
+   * @param detail - The broker's explanation.
    */
   constructor(
     readonly method: RequestMethod,
-    readonly text: string,
+    readonly detail: string,
   ) {
-    super(`the broker refused the arguments of ${method}${detail(text)}`);
+    super(`the broker refused the arguments of ${method}${suffix(detail)}`);
   }
 }
 
 /**
  * The broker refused the call with `org.freedesktop.DBus.Error.LimitsExceeded`
- * because the client has too many open requests or prompts (Section 10).
+ * because the client has too many open requests or prompts.
  */
 export class LimitsExceeded extends Error {
   /** Discriminates this error in a union. */
@@ -80,19 +80,19 @@ export class LimitsExceeded extends Error {
 
   /**
    * @param method - The broker method that was refused.
-   * @param text - The broker's explanation.
+   * @param detail - The broker's explanation.
    */
   constructor(
     readonly method: RequestMethod,
-    readonly text: string,
+    readonly detail: string,
   ) {
-    super(`too many open requests for ${method}${detail(text)}`);
+    super(`too many open requests for ${method}${suffix(detail)}`);
   }
 }
 
 /**
  * The broker refused `SetName`: the client is sandboxed, the name is the app
- * ID of an installed Flatpak, or the broker otherwise rejected it (Section 3).
+ * ID of an installed Flatpak, or the broker otherwise rejected it.
  */
 export class NameRejected extends Error {
   /** Discriminates this error in a union. */
@@ -101,21 +101,20 @@ export class NameRejected extends Error {
   /**
    * @param appId - The app ID the client asked for.
    * @param dbusName - The D-Bus error name the broker replied with.
-   * @param text - The broker's explanation.
+   * @param detail - The broker's explanation.
    */
   constructor(
     readonly appId: string,
     readonly dbusName: string,
-    readonly text: string,
+    readonly detail: string,
   ) {
-    super(`the broker refused the name ${appId}${detail(text)}`);
+    super(`the broker refused the name ${appId}${suffix(detail)}`);
   }
 }
 
 /**
- * The broker is not running and cannot be started, or it exited while a
- * call or request was open. Open requests end this way when the owner of
- * `nz.blair.Verbs` changes (Section 3).
+ * The broker is not running and cannot be started, or it exited before
+ * replying to a method call.
  */
 export class BrokerGone extends Error {
   /** Discriminates this error in a union. */
@@ -146,14 +145,14 @@ export class BrokerError extends Error {
   /**
    * @param method - The broker method that failed.
    * @param dbusName - The D-Bus error name.
-   * @param text - The broker's explanation.
+   * @param detail - The broker's explanation.
    */
   constructor(
     readonly method: BrokerMethod,
     readonly dbusName: string,
-    readonly text: string,
+    readonly detail: string,
   ) {
-    super(`${method} failed with ${dbusName}${detail(text)}`);
+    super(`${method} failed with ${dbusName}${suffix(detail)}`);
   }
 }
 
@@ -164,13 +163,13 @@ export class InvalidReply extends Error {
 
   /**
    * @param method - The broker method whose reply or result was malformed.
-   * @param problem - What was wrong with it.
+   * @param detail - What was wrong with it.
    */
   constructor(
     readonly method: BrokerMethod,
-    readonly problem: string,
+    readonly detail: string,
   ) {
-    super(`invalid reply to ${method}: ${problem}`);
+    super(`invalid reply to ${method}: ${detail}`);
   }
 }
 
@@ -203,7 +202,7 @@ export class ClientClosed extends Error {
   }
 }
 
-/** The user denied the request: `Finished` status 1 (Section 9.2). */
+/** The user denied the request: `Finished` status 1. */
 export class Denied extends Error {
   /** Discriminates this error in a union. */
   readonly _tag = "Denied" as const;
@@ -218,7 +217,7 @@ export class Denied extends Error {
 
 /**
  * The provider is not running: `Finished` reason `not_running`. The client
- * should ask the user to open the application (Section 4.3).
+ * should ask the user to open the application.
  */
 export class NotRunning extends Error {
   /** Discriminates this error in a union. */
@@ -226,15 +225,13 @@ export class NotRunning extends Error {
 
   /**
    * @param method - The request that ended.
-   * @param errorMessage - The broker's explanation, if any.
+   * @param detail - The broker's explanation, if any.
    */
   constructor(
     readonly method: RequestMethod,
-    readonly errorMessage: string | undefined,
+    readonly detail: string | undefined,
   ) {
-    super(
-      `${method} ended: the provider is not running${detail(errorMessage)}`,
-    );
+    super(`${method} ended: the provider is not running${suffix(detail)}`);
   }
 }
 
@@ -245,13 +242,13 @@ export class PromptUnavailable extends Error {
 
   /**
    * @param method - The request that ended.
-   * @param errorMessage - The broker's explanation, if any.
+   * @param detail - The broker's explanation, if any.
    */
   constructor(
     readonly method: RequestMethod,
-    readonly errorMessage: string | undefined,
+    readonly detail: string | undefined,
   ) {
-    super(`${method} ended: no prompt can be shown${detail(errorMessage)}`);
+    super(`${method} ended: no prompt can be shown${suffix(detail)}`);
   }
 }
 
@@ -265,21 +262,21 @@ export class Cancelled extends Error {
 
   /**
    * @param method - The request that was cancelled.
-   * @param errorMessage - The broker's explanation, if any.
+   * @param detail - The broker's explanation, if any.
    */
   constructor(
     readonly method: RequestMethod,
-    readonly errorMessage: string | undefined,
+    readonly detail: string | undefined,
   ) {
-    super(`${method} was cancelled${detail(errorMessage)}`);
+    super(`${method} was cancelled${suffix(detail)}`);
   }
 }
 
 /**
  * The request ended with reason `failed`, for example because the app ID is
- * not an installed provider or the provider failed or left the bus
- * (Section 9.5). A newer broker may send reasons this library does not know;
- * they end up here too, with the reason as sent.
+ * not an installed provider, the provider failed or left the bus, or the
+ * broker that held the request left the bus. A newer broker may send reasons
+ * this library does not know; they end up here too, with the reason as sent.
  */
 export class RequestFailed extends Error {
   /** Discriminates this error in a union. */
@@ -288,14 +285,14 @@ export class RequestFailed extends Error {
   /**
    * @param method - The request that failed.
    * @param reason - The `reason` from `Finished`, usually `failed`.
-   * @param errorMessage - The broker's explanation, if any.
+   * @param detail - The broker's explanation, if any.
    */
   constructor(
     readonly method: RequestMethod,
     readonly reason: string,
-    readonly errorMessage: string | undefined,
+    readonly detail: string | undefined,
   ) {
-    super(`${method} ended: ${reason}${detail(errorMessage)}`);
+    super(`${method} ended: ${reason}${suffix(detail)}`);
   }
 }
 
@@ -312,7 +309,7 @@ export class NameTaken extends Error {
   }
 }
 
-/** Action names the specification forbids: empty, over 1024 bytes of UTF-8, or containing U+0000 (Section 5.2). */
+/** Action names the specification forbids: empty, over 1024 bytes of UTF-8, or containing U+0000. */
 export class InvalidActionNames extends Error {
   /** Discriminates this error in a union. */
   readonly _tag = "InvalidActionNames" as const;
@@ -327,7 +324,7 @@ export class InvalidActionNames extends Error {
   }
 }
 
-/** The action list is over its 4 MiB JSON limit (Section 10). */
+/** The action list is over its 4 MiB JSON limit. */
 export class ActionListTooLarge extends Error {
   /** Discriminates this error in a union. */
   readonly _tag = "ActionListTooLarge" as const;
@@ -345,7 +342,7 @@ export class ActionListTooLarge extends Error {
 }
 
 /**
- * A handler's result was over its 1 MiB JSON limit (Section 10), so the call
+ * A handler's result was over its 1 MiB JSON limit, so the call
  * failed. Passed to `onError`.
  */
 export class ResultTooLarge extends Error {

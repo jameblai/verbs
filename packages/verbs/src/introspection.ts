@@ -1,6 +1,5 @@
 import { PROVIDER_INTERFACE } from "./constants.ts";
 
-/** The introspection data a provider returns. */
 export const INTROSPECTION_XML = `<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
 <node>
   <interface name="org.freedesktop.DBus.Introspectable">

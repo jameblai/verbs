@@ -2,14 +2,21 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ok } from "@verbs/verbs";
 import { readNotes, writeNotes } from "../src/notes-file.ts";
-import { createNotesStore, type Note } from "../src/notes.ts";
+import type { Note } from "../src/notes.ts";
+import { deterministicNotesStore } from "./deterministic-store.ts";
 
 test("creates, edits, trashes, restores and shares notes, reporting each change", () => {
   const changes: Note[][] = [];
-  const store = createNotesStore([], (notes) => changes.push(notes));
+  const store = deterministicNotesStore((notes) => changes.push(notes));
   const { id } = store.create("Groceries", "Milk");
-  expect(store.edit(id, { body: "Milk, eggs" })).toMatchObject({
+  expect(id).toBe("note-1");
+  expect(store.edit(id, { body: "Milk, eggs" })).toEqual({
+    id,
+    trashed: false,
+    sharedWith: [],
+    updatedAt: "2026-01-01T00:00:01.000Z",
     title: "Groceries",
     body: "Milk, eggs",
   });
@@ -25,7 +32,7 @@ test("creates, edits, trashes, restores and shares notes, reporting each change"
 
 test("leaves everything alone for an unknown ID", () => {
   const changes: Note[][] = [];
-  const store = createNotesStore([], (notes) => changes.push(notes));
+  const store = deterministicNotesStore((notes) => changes.push(notes));
   expect(store.edit("nope", { title: "x" })).toBeUndefined();
   expect(store.trash("nope")).toBeUndefined();
   expect(store.share("nope", "ada@example.com")).toBeUndefined();
@@ -33,7 +40,7 @@ test("leaves everything alone for an unknown ID", () => {
 });
 
 test("searches titles and bodies outside the trash, ignoring case", () => {
-  const store = createNotesStore([]);
+  const store = deterministicNotesStore();
   const a = store.create("Shopping", "milk");
   store.create("Ideas", "Buy MILK powder");
   store.create("Other", "nothing");
@@ -42,7 +49,7 @@ test("searches titles and bodies outside the trash, ignoring case", () => {
 });
 
 test("emptying the trash deletes only trashed notes", () => {
-  const store = createNotesStore([]);
+  const store = deterministicNotesStore();
   const keep = store.create("Keep", "");
   store.trash(store.create("Drop", "").id);
   expect(store.emptyTrash()).toBe(1);
@@ -54,15 +61,30 @@ test("saves notes to a file and reads them back", () => {
   const dir = mkdtempSync(join(tmpdir(), "verbs-notes-"));
   try {
     const path = join(dir, "sub/notes.json");
-    expect(readNotes(path)).toEqual({ success: true, data: [] });
-    const notes = createNotesStore([]);
+    expect(readNotes(path)).toEqual(ok([]));
+    const notes = deterministicNotesStore();
     notes.create("A", "b");
-    writeNotes(path, notes.list());
-    expect(readNotes(path)).toEqual({ success: true, data: notes.list() });
+    expect(writeNotes(path, notes.list())).toEqual(ok());
+    expect(readNotes(path)).toEqual(ok(notes.list()));
     writeFileSync(path, '[{"id":1}]');
-    expect(readNotes(path).success).toBe(false);
+    const invalid = readNotes(path);
+    expect(invalid.success || invalid.error._tag).toBe("NotesFileInvalid");
     writeFileSync(path, "{");
-    expect(readNotes(path).success).toBe(false);
+    const unreadable = readNotes(path);
+    expect(unreadable.success || unreadable.error._tag).toBe(
+      "NotesFileUnreadable",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file that cannot be written is an error value", () => {
+  const dir = mkdtempSync(join(tmpdir(), "verbs-notes-"));
+  try {
+    writeFileSync(join(dir, "file"), "");
+    const written = writeNotes(join(dir, "file/notes.json"), []);
+    expect(written.success || written.error._tag).toBe("NotesFileUnwritable");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

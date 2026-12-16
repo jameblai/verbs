@@ -53,8 +53,15 @@ through, except `execution`, because Verbs has no MCP tasks.
 | `prompt` | an instruction to ask the user before calling              |
 | `always` | a note that the system asks the user to approve every call |
 
+If the MCP client supports form elicitation, the bridge asks the user itself
+before each call of a `prompt` action: a yes/no question that names the
+action, the app and the arguments. The description then says that calling
+the tool asks the user, instead of telling the assistant to ask. If the user
+declines, the action is not called and the result has `isError: true`.
+
 `verbs_list_apps` lists the apps that offer actions, and
-`verbs_request_connection` asks the user to connect to one, with a reason. The
+`verbs_request_connection` asks the user to connect to one, with a reason;
+without an `app_id`, the user picks the app. The
 broker's prompt protects the user, so the assistant may call it on its own.
 The server sends `notifications/tools/list_changed` when actions or
 connections change, or the broker restarts.
@@ -64,7 +71,9 @@ connections change, or the broker restarts.
 A call returns the provider's result as it is. Denials, apps that are not
 running, revoked access, prompts that cannot be shown, failures and
 cancellations become results with `isError: true` that explain what happened;
-the bridge never retries. Cancelling the MCP request cancels the Verbs
+the bridge never retries. When a call fails after it may have reached the app,
+for example because the broker or the bus went away, the result says the
+action may have run and should not be called again without checking. Cancelling the MCP request cancels the Verbs
 request.
 
 ## Tests

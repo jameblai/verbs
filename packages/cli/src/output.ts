@@ -8,28 +8,39 @@ import type { CliError } from "./errors.ts";
 import { ExitCode } from "./exit-codes.ts";
 import type { Outcome } from "./run.ts";
 
-/** What to print for a command's outcome, where, and the exit code. */
+export type OutputFormat = "text" | "json";
+
 export interface Printed {
   readonly text: string;
   readonly stream: "stdout" | "stderr";
   readonly exitCode: number;
 }
 
-/** Formats what a command produced, as text or as JSON. A call result with `isError` exits non-zero and, as text, goes to stderr. */
-export function formatOutcome(outcome: Outcome, json: boolean): Printed {
+export function formatOutcome(outcome: Outcome, format: OutputFormat): Printed {
   const isError = outcome.kind === "call" && outcome.result.isError === true;
-  return {
-    text: json ? JSON.stringify(jsonOf(outcome)) : textOf(outcome),
-    stream: isError && !json ? "stderr" : "stdout",
-    exitCode: isError ? ExitCode.actionFailed : ExitCode.success,
-  };
+  switch (format) {
+    case "json":
+      return {
+        text: JSON.stringify(jsonOf(outcome)),
+        stream: "stdout",
+        exitCode: isError ? ExitCode.actionFailed : ExitCode.success,
+      };
+    case "text":
+      return {
+        text: textOf(outcome),
+        stream: isError ? "stderr" : "stdout",
+        exitCode: isError ? ExitCode.actionFailed : ExitCode.success,
+      };
+  }
 }
 
-/** Formats a failure as one line, or as a JSON object with its `_tag`. */
-export function formatError(error: CliError, json: boolean): string {
-  return json
-    ? JSON.stringify({ ...error, message: error.message })
-    : `verbs: ${error.message}`;
+export function formatError(error: CliError, format: OutputFormat): string {
+  switch (format) {
+    case "json":
+      return JSON.stringify({ ...error, message: error.message });
+    case "text":
+      return `verbs: ${error.message}`;
+  }
 }
 
 function jsonOf(outcome: Outcome) {

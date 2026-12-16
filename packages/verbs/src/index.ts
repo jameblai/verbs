@@ -24,6 +24,8 @@ export {
   isConnectClientError,
   type AppInfo,
   type BrokerFailure,
+  type ChooseAppError,
+  type ChooseAppOptions,
   type Client,
   type ClientEvents,
   type ClientOptions,
@@ -63,7 +65,7 @@ export {
   type BrokerMethod,
   type RequestMethod,
 } from "./errors.ts";
-export type { Result } from "./result.ts";
+export { err, ok, type Result } from "./result.ts";
 export type { BusOptions } from "./dbus.ts";
 export type { Confirmation } from "./constants.ts";
 export type {

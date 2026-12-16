@@ -12,17 +12,21 @@ import { BROKER_BUS_NAME } from "../src/constants.ts";
 import { Variant, type Bus, type DBusMessage } from "../src/dbus.ts";
 import {
   describeDBus,
-  FakeBroker,
   newBus,
-  rejection,
   relayBus,
   releaseName,
   sendBrokerSignal,
   tick,
+  until,
+} from "./bus.ts";
+import { FakeBroker } from "./fake-broker.ts";
+import {
+  defined,
+  rejection,
+  stringAt,
   unwrap,
   unwrapErr,
-  until,
-} from "./helpers.ts";
+} from "./result-assertions.ts";
 
 const s = (v: string) => new Variant("s", v);
 const b = (v: boolean) => new Variant("b", v);
@@ -30,12 +34,14 @@ const text = (t: string) =>
   s(JSON.stringify({ content: [{ type: "text", text: t }] }));
 const textOf = (result: Result<CallToolResult, unknown>) =>
   unwrap(result).content[0]?.["text"];
+const requestId = (held: readonly DBusMessage[], index = 0) =>
+  stringAt(defined(held[index], "a held request").body, 0);
 
 describeDBus("client", () => {
   let broker: FakeBroker;
   let client: Client;
   let rogue: Bus;
-  const clientName = () => broker.calls[0]!.sender;
+  const clientName = () => defined(broker.calls[0], "a call").sender;
 
   beforeEach(async () => {
     broker = await FakeBroker.start();
@@ -56,7 +62,7 @@ describeDBus("client", () => {
   ): void {
     broker.handlers[member] = (msg, br) => {
       br.reply(msg);
-      br.finished(msg.sender, msg.body[0], status, results);
+      br.finished(msg.sender, stringAt(msg.body, 0), status, results);
     };
   }
 
@@ -69,11 +75,18 @@ describeDBus("client", () => {
     return held;
   }
 
-  test("calls SetName first and only once", async () => {
+  test("calls SetName first and only once, then ListApps to receive signals", async () => {
     unwrap(await client.listApps());
     unwrap(await client.listApps());
-    expect(broker.members()).toEqual(["SetName", "ListApps", "ListApps"]);
-    expect(broker.calls[0]!.body).toEqual(["org.example.Cli"]);
+    expect(broker.members()).toEqual([
+      "SetName",
+      "ListApps",
+      "ListApps",
+      "ListApps",
+    ]);
+    expect(defined(broker.calls[0], "SetName").body).toEqual([
+      "org.example.Cli",
+    ]);
     expect(client.brokerOwner).toBe(broker.uniqueName);
   });
 
@@ -137,8 +150,9 @@ describeDBus("client", () => {
       unwrapErr(await client.listActions(""))._tag,
       unwrapErr(await client.disconnect("a..b"))._tag,
       unwrapErr(await client.requestConnection(":1.4"))._tag,
+      unwrapErr(await client.requestConnection(""))._tag,
     ];
-    expect(tags).toEqual(Array(4).fill("InvalidAppId"));
+    expect(tags).toEqual(Array(5).fill("InvalidAppId"));
     expect(broker.calls.length).toBe(before);
   });
 
@@ -151,7 +165,7 @@ describeDBus("client", () => {
       { reason: "because", activationToken: "t" },
     );
     expect(result).toEqual(ok({ content: [{ type: "text", text: "done" }] }));
-    const call = broker.calls.find((c) => c.member === "Invoke")!;
+    const call = defined(broker.callsTo("Invoke")[0], "Invoke");
     expect(call.signature).toBe("ssssa{sv}");
     expect(call.body[0]).toMatch(/^[0-9a-f]{32}$/);
     expect(call.body.slice(1, 4)).toEqual([
@@ -162,7 +176,7 @@ describeDBus("client", () => {
     expect(call.body[4].reason.value).toBe("because");
     expect(call.body[4].activation_token.value).toBe("t");
     unwrap(await client.invoke("org.example.Mail", "send"));
-    expect(broker.calls.at(-1)!.body.slice(3)).toEqual(["{}", {}]);
+    expect(broker.lastCall().body.slice(3)).toEqual(["{}", {}]);
   });
 
   test("request IDs are distinct and each Finished settles only its own request", async () => {
@@ -170,20 +184,23 @@ describeDBus("client", () => {
     const first = client.invoke("a.b", "x");
     const second = client.invoke("a.b", "x");
     await until(() => held.length === 2);
-    const [id1, id2] = held.map((m) => m.body[0] as string);
+    const id1 = requestId(held, 0);
+    const id2 = requestId(held, 1);
     expect(id1).not.toBe(id2);
     broker.finished(clientName(), "unknown", 0, { result: text("stray") });
     sendBrokerSignal(broker.bus, clientName(), "Finished", "sa{sv}", [id1, {}]);
-    broker.finished(clientName(), id2!, 0, { result: text("two") });
-    broker.finished(clientName(), id1!, 0, { result: text("one") });
-    broker.finished(clientName(), id1!, 0, { result: text("again") });
+    broker.finished(clientName(), id2, 0, { result: text("two") });
+    broker.finished(clientName(), id1, 0, { result: text("one") });
+    broker.finished(clientName(), id1, 0, { result: text("again") });
     expect(textOf(await first)).toBe("one");
     expect(textOf(await second)).toBe("two");
   });
 
   test("a Finished that arrives before the method reply still settles the request", async () => {
     broker.handlers["Invoke"] = (msg, br) => {
-      br.finished(msg.sender, msg.body[0], 0, { result: text("early") });
+      br.finished(msg.sender, stringAt(msg.body, 0), 0, {
+        result: text("early"),
+      });
       br.reply(msg);
     };
     expect(textOf(await client.invoke("a.b", "x"))).toBe("early");
@@ -210,14 +227,14 @@ describeDBus("client", () => {
         future: s("x"),
       });
       const e = unwrapErr(await client.invoke("a.b", "x"));
-      expect(e).toMatchObject({ _tag: tag, errorMessage: "open it" });
+      expect(e).toMatchObject({ _tag: tag, detail: "open it" });
     }
     finishWith("RequestConnection", 2, { reason: s("from_the_future") });
     expect(unwrapErr(await client.requestConnection("a.b"))).toMatchObject({
       _tag: "RequestFailed",
       method: "RequestConnection",
       reason: "from_the_future",
-      errorMessage: undefined,
+      detail: undefined,
     });
   });
 
@@ -280,13 +297,13 @@ describeDBus("client", () => {
     const p = client.invoke("a.b", "x").finally(() => (settled = true));
     await until(() => held.length === 1);
     sendBrokerSignal(rogue, clientName(), "Finished", "sua{sv}", [
-      held[0]!.body[0],
+      requestId(held),
       0,
       { result: text("fake") },
     ]);
     await tick(100);
     expect(settled).toBe(false);
-    broker.finished(clientName(), held[0]!.body[0], 0, {
+    broker.finished(clientName(), requestId(held), 0, {
       result: text("real"),
     });
     expect(textOf(await p)).toBe("real");
@@ -303,10 +320,10 @@ describeDBus("client", () => {
     client.on("actionsChanged", (id) => events.push(id));
     const p = client.invoke("a.b", "x");
     await until(() => held.length === 1);
-    former.finished(name, held[0]!.body[0], 0, { result: text("stale") });
+    former.finished(name, requestId(held), 0, { result: text("stale") });
     sendBrokerSignal(former.bus, name, "ActionsChanged", "s", ["evil.App"]);
     await tick(100);
-    broker.finished(name, held[0]!.body[0], 0, { result: text("current") });
+    broker.finished(name, requestId(held), 0, { result: text("current") });
     expect(textOf(await p)).toBe("current");
     expect(events).toEqual([]);
     await former.stop();
@@ -320,8 +337,8 @@ describeDBus("client", () => {
     controller.abort();
     expect(unwrapErr(await p)._tag).toBe("Cancelled");
     await until(() => broker.members().includes("Cancel"));
-    expect(broker.calls.find((c) => c.member === "Cancel")!.body[0]).toBe(
-      held[0]!.body[0],
+    expect(defined(broker.callsTo("Cancel")[0], "Cancel").body[0]).toBe(
+      requestId(held),
     );
     const before = broker.calls.length;
     const e2 = unwrapErr(
@@ -344,14 +361,19 @@ describeDBus("client", () => {
     expect(broker.members()).not.toContain("Cancel");
   });
 
-  test("requestConnection resolves with the connected app ID; listActions and disconnect pass the app ID", async () => {
+  test("requestConnection and chooseApp resolve with the connected app ID; listActions and disconnect pass the app ID", async () => {
     finishWith("RequestConnection", 0, { app_id: s("org.example.Mail") });
-    expect(await client.requestConnection("", { reason: "help" })).toEqual(
+    expect(await client.chooseApp("help")).toEqual(
       ok({ appId: "org.example.Mail" }),
     );
-    const rc = broker.calls.find((c) => c.member === "RequestConnection")!;
-    expect(rc.body[1]).toBe("");
-    expect(rc.body[2].reason.value).toBe("help");
+    const chosen = broker.lastCall();
+    expect(chosen.member).toBe("RequestConnection");
+    expect(chosen.body[1]).toBe("");
+    expect(chosen.body[2].reason.value).toBe("help");
+    expect(await client.requestConnection("org.example.Mail")).toEqual(
+      ok({ appId: "org.example.Mail" }),
+    );
+    expect(broker.lastCall().body[1]).toBe("org.example.Mail");
     const definitions = [
       { name: "a", inputSchema: { type: "object" as const }, execution: {} },
     ];
@@ -360,20 +382,17 @@ describeDBus("client", () => {
     expect(await client.listActions("org.example.Mail")).toEqual(
       ok(definitions),
     );
-    expect(broker.calls.at(-1)!.body).toEqual(["org.example.Mail", {}]);
+    expect(broker.lastCall().body).toEqual(["org.example.Mail", {}]);
     expect(await client.disconnect("org.example.Mail")).toEqual(ok());
-    expect(broker.calls.at(-1)!.body).toEqual(["org.example.Mail"]);
+    expect(broker.lastCall().body).toEqual(["org.example.Mail"]);
   });
 
   test("openSettings calls OpenSettings, also without an app ID, and returns the broker's refusal", async () => {
     expect(await client.openSettings()).toEqual(ok());
-    expect(broker.calls.at(-1)!.member).toBe("OpenSettings");
+    expect(broker.lastCall().member).toBe("OpenSettings");
     await using anonymous = await connectClient();
     expect(await anonymous.openSettings()).toEqual(ok());
-    expect(broker.calls.map((c) => c.member).slice(-2)).toEqual([
-      "OpenSettings",
-      "OpenSettings",
-    ]);
+    expect(broker.callsTo("OpenSettings")).toHaveLength(2);
     broker.handlers["OpenSettings"] = (msg, br) =>
       br.error(msg, "org.freedesktop.DBus.Error.Failed", "no display");
     expect(unwrapErr(await client.openSettings())).toMatchObject({
@@ -408,42 +427,49 @@ describeDBus("client", () => {
     ]);
   });
 
-  test("a broker restart ends open requests with BrokerGone and SetName is called again, once", async () => {
+  test("a broker restart ends open requests with RequestFailed and SetName and ListApps are called again, once", async () => {
     holdRequests();
-    const changes: string[] = [];
+    const changes: (string | undefined)[] = [];
     client.on("brokerChanged", (o) => changes.push(o));
     const p = client.invoke("a.b", "x");
     await until(() => broker.members().includes("Invoke"));
     await broker.stop();
     expect(unwrapErr(await p)).toMatchObject({
-      _tag: "BrokerGone",
-      reason: "exited",
+      _tag: "RequestFailed",
+      method: "Invoke",
+      reason: "failed",
     });
     expect(unwrapErr(await client.listApps())).toMatchObject({
       _tag: "BrokerGone",
       reason: "not-running",
     });
     broker = await FakeBroker.start();
-    await until(() => client.brokerOwner === broker.uniqueName);
+    await until(() => broker.members().includes("ListApps"));
     for (const r of await Promise.all([client.listApps(), client.listApps()]))
       unwrap(r);
-    expect(broker.members()).toEqual(["SetName", "ListApps", "ListApps"]);
-    expect(changes).toEqual(["", broker.uniqueName]);
+    expect(broker.members()).toEqual([
+      "SetName",
+      "ListApps",
+      "ListApps",
+      "ListApps",
+    ]);
+    expect(changes).toEqual([undefined, broker.uniqueName]);
   });
 
   test("aborting while SetName is in flight cancels the request before it is sent", async () => {
     await broker.stop();
-    broker = await FakeBroker.start();
-    await until(() => client.brokerOwner === broker.uniqueName);
     const setName = Promise.withResolvers<DBusMessage>();
-    broker.handlers["SetName"] = (msg) => setName.resolve(msg);
+    broker = await FakeBroker.start({
+      SetName: (msg) => setName.resolve(msg),
+    });
+    const msg = await setName.promise;
     const controller = new AbortController();
     const p = client.invoke("a.b", "x", {}, { signal: controller.signal });
-    const msg = await setName.promise;
+    await tick();
     controller.abort();
     broker.reply(msg);
     expect(unwrapErr(await p)._tag).toBe("Cancelled");
-    expect(broker.members()).toEqual(["SetName"]);
+    expect(broker.members()).not.toContain("Invoke");
   });
 
   test("close ends open requests and later calls with ClientClosed", async () => {
@@ -460,17 +486,17 @@ describeDBus("client", () => {
 });
 
 describeDBus("client lifecycle", () => {
-  test("connects without a broker, never calls SetName without a name, and reports the broker appearing", async () => {
+  test("connects without a broker, never calls SetName without a name, and calls ListApps when the broker appears", async () => {
     await using client = await connectClient();
-    expect(client.brokerOwner).toBe("");
-    const changes: string[] = [];
+    expect(client.brokerOwner).toBeUndefined();
+    const changes: (string | undefined)[] = [];
     client.on("brokerChanged", (o) => changes.push(o));
     const broker = await FakeBroker.start();
     try {
-      await until(() => changes.length === 1);
+      await until(() => broker.members().length === 1);
       expect(changes).toEqual([broker.uniqueName]);
       unwrap(await client.listApps());
-      expect(broker.members()).toEqual(["ListApps"]);
+      expect(broker.members()).toEqual(["ListApps", "ListApps"]);
     } finally {
       await broker.stop();
     }
@@ -491,12 +517,26 @@ describeDBus("client lifecycle", () => {
           _tag: "NameRejected",
           appId: "org.example.Bad",
           dbusName,
-          text: "bad name",
+          detail: "bad name",
         });
       }
       expect(await rejection(connectClient({ name: "firefox" }))).toMatchObject(
         { _tag: "InvalidAppId", appId: "firefox" },
       );
+    } finally {
+      await broker.stop();
+    }
+  });
+
+  test("a failing ListApps does not fail connectClient", async () => {
+    const broker = await FakeBroker.start({
+      ListApps: (msg, br) =>
+        br.error(msg, "org.freedesktop.DBus.Error.AccessDenied", "no"),
+    });
+    try {
+      await using client = await connectClient({ name: "org.example.Cli" });
+      expect(client.brokerOwner).toBe(broker.uniqueName);
+      expect(broker.members()).toEqual(["SetName", "ListApps"]);
     } finally {
       await broker.stop();
     }

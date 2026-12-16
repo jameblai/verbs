@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Actions } from "@verbs/verbs";
 import { notesActions } from "../src/actions.ts";
-import { createNotesStore } from "../src/notes.ts";
+import { deterministicNotesStore } from "./deterministic-store.ts";
 
 const context = {
   callerAppId: "org.example.Assistant",
@@ -24,14 +24,14 @@ const levels = (actions: Actions) =>
     ]),
   );
 
-test("classifies every action by spec Section 7.1", () => {
-  const store = createNotesStore([]);
+test("classifies every action by its confirmation level", () => {
+  const store = deterministicNotesStore();
   expect(levels(notesActions(store, { sharing: false }))).toEqual({
     list_notes: "none",
     read_note: "none",
     search_notes: "none",
     create_note: "prompt",
-    edit_note: "prompt",
+    edit_note: "always",
     move_to_trash: "prompt",
     restore_note: "prompt",
     empty_trash: "always",
@@ -42,7 +42,7 @@ test("classifies every action by spec Section 7.1", () => {
 });
 
 test("creates, finds, edits and trashes a note with structured results", async () => {
-  const store = createNotesStore([]);
+  const store = deterministicNotesStore();
   const actions = notesActions(store, { sharing: true });
   const created = await call(actions, "create_note", {
     title: "Plan",
@@ -68,8 +68,20 @@ test("creates, finds, edits and trashes a note with structured results", async (
   });
 });
 
+test("describes every argument of every action", () => {
+  const actions = notesActions(deterministicNotesStore(), { sharing: true });
+  for (const [name, { definition }] of Object.entries(actions)) {
+    const properties = definition.inputSchema["properties"];
+    if (typeof properties !== "object" || properties === null) continue;
+    for (const [argument, schema] of Object.entries(properties))
+      expect({ name, argument, schema }).toMatchObject({
+        schema: { description: expect.any(String) },
+      });
+  }
+});
+
 test("fails with a message for unknown IDs and invalid arguments", async () => {
-  const actions = notesActions(createNotesStore([]), { sharing: true });
+  const actions = notesActions(deterministicNotesStore(), { sharing: true });
   expect(await call(actions, "read_note", { id: "nope" })).toEqual({
     content: [{ type: "text", text: 'No note has the ID "nope"' }],
     isError: true,

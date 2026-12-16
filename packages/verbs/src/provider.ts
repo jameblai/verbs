@@ -165,7 +165,7 @@ export async function createProvider(
   let closed = false;
   let busLost = false;
   const broker = new NameOwnerWatcher(bus, BROKER_BUS_NAME, (_owner, old) => {
-    if (old === "") return;
+    if (old === undefined) return;
     lifetime.abort();
     lifetime = new AbortController();
   });
@@ -221,7 +221,7 @@ export async function createProvider(
   const handleProviderCall = (msg: DBusMessage): void => {
     const { member } = msg;
     const signature = msg.signature ?? "";
-    if (broker.owner === "" || msg.sender !== broker.owner)
+    if (broker.owner === undefined || msg.sender !== broker.owner)
       return replyError(
         bus,
         msg,
@@ -346,9 +346,10 @@ export async function createProvider(
       const next = loadActions(actions);
       if (!next.success) throw next.error;
       current = next.data;
-      if (!closed && !busLost && broker.owner !== "")
+      const brokerOwner = broker.owner;
+      if (!closed && !busLost && brokerOwner !== undefined)
         await callMethod(bus, {
-          destination: broker.owner,
+          destination: brokerOwner,
           path: BROKER_OBJECT_PATH,
           interface: BROKER_INTERFACE,
           member: "NotifyActionsChanged",

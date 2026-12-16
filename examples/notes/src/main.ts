@@ -7,7 +7,7 @@ import {
 } from "@verbs/verbs";
 import { app, BrowserWindow, ipcMain } from "electron";
 import { APP_ID, notesActions } from "./actions.ts";
-import { Command, type View } from "./api.ts";
+import { parseCommand, type Command, type View } from "./api.ts";
 import { readNotes, writeNotes } from "./notes-file.ts";
 import { createNotesStore } from "./notes.ts";
 
@@ -15,16 +15,26 @@ if (!app.requestSingleInstanceLock()) app.exit();
 
 const file = join(app.getPath("userData"), "notes.json");
 const loaded = readNotes(file);
-let status = loaded.success ? "" : `Changes are not saved. ${loaded.error}`;
+let status = loaded.success
+  ? ""
+  : `Changes are not saved. ${loaded.error.message}`;
 let sharing = false;
 let window: BrowserWindow | undefined;
 let provider: Provider | undefined;
 
 const view = (): View => ({ notes: store.list(), sharing, status });
 const show = () => window?.webContents.send("view", view());
-const store = createNotesStore(loaded.success ? loaded.data : [], (notes) => {
-  if (loaded.success) writeNotes(file, notes);
-  show();
+const store = createNotesStore(loaded.success ? loaded.data : [], {
+  now: () => new Date(),
+  newNoteId: () => crypto.randomUUID(),
+  onChange: (notes) => {
+    if (loaded.success) {
+      const written = writeNotes(file, notes);
+      if (!written.success)
+        status = `Changes are not saved. ${written.error.message}`;
+    }
+    show();
+  },
 });
 
 const actions = (): Actions =>
@@ -61,14 +71,25 @@ async function run(command: Command): Promise<void> {
       store.emptyTrash();
       return;
     case "setSharing":
-      sharing = command.enabled;
-      await provider?.setActions(actions());
+      await setSharing(command.enabled);
+  }
+}
+
+async function setSharing(enabled: boolean): Promise<void> {
+  const previous = sharing;
+  sharing = enabled;
+  try {
+    await provider?.setActions(actions());
+  } catch (error) {
+    sharing = previous;
+    status = `Sharing could not be changed. ${error instanceof Error ? error.message : String(error)}`;
   }
 }
 
 ipcMain.handle("command", async (_event, input: unknown) => {
-  const command = Command.safeParse(input);
+  const command = parseCommand(input);
   if (command.success) await run(command.data);
+  else status = `The window sent an invalid command. ${command.error.message}`;
   return view();
 });
 

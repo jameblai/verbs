@@ -63,9 +63,10 @@ else console.error(result.error.message);
 await client.close();
 ```
 
-Clients call `listApps`, `requestConnection` and `listActions` before
-`invoke`. A client that has no app ID of its own, such as a script started
-from a terminal, passes `name` to `connectClient`.
+Clients call `listApps`, `requestConnection` (or `chooseApp`, to let the user
+pick the provider) and `listActions` before `invoke`. A client that has no app
+ID of its own, such as a script started from a terminal, passes `name` to
+`connectClient`.
 
 ## Errors
 
@@ -75,7 +76,8 @@ from a terminal, passes `name` to `connectClient`.
   unexpected errors.
 - Client calls return `{ success: true, data }` or
   `{ success: false, error }`. Every error has a `_tag`, so a `switch` on it
-  is checked for exhaustiveness.
+  is checked for exhaustiveness. `ok` and `err` make such results, for code
+  that passes them on.
 
 `Provider` and `Client` also support `await using`, which closes them at the
 end of the scope.
