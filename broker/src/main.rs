@@ -9,8 +9,8 @@ use verbs_broker::{Broker, Config};
 struct Args {
     /// How the broker asks the user
     ///
-    /// tty and fixed:* are for development and tests only; they do not meet
-    /// the spec's requirements for prompts.
+    /// fixed:* are for development and tests only; they do not meet the
+    /// spec's requirements for prompts.
     #[arg(long, value_enum, value_name = "NAME", default_value = "gui")]
     prompter: PrompterFlag,
     /// Where connections are stored

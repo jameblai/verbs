@@ -1,13 +1,8 @@
-mod terminal_text;
-mod tty;
-
 use crate::gui_prompter::GuiPrompter;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
-pub use terminal_text::{call_text, chooser_text, connection_text, not_running_text};
-use tty::TtyPrompter;
 pub use verbs_ui_protocol::{
     CallPrompt, ChooserPrompt, ConnectionPrompt, NotRunningPrompt, PromptArgument, ProviderChoice,
 };
@@ -73,8 +68,6 @@ impl Prompter for FixedPrompter {
 pub enum PrompterFlag {
     /// Shows prompt windows with verbs-prompter
     Gui,
-    /// Asks on the broker's controlling terminal
-    Tty,
     /// Allows every prompt
     #[value(name = "fixed:allow")]
     FixedAllow,
@@ -89,7 +82,6 @@ pub fn prompter_from_flag(flag: PrompterFlag, helper_dir: &Path) -> Arc<dyn Prom
         PrompterFlag::Gui => Arc::new(GuiPrompter {
             program: helper_dir.join("verbs-prompter"),
         }),
-        PrompterFlag::Tty => Arc::new(TtyPrompter::default()),
         PrompterFlag::FixedAllow => Arc::new(FixedPrompter {
             answer: Answer::Allow,
         }),

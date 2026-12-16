@@ -101,16 +101,6 @@ impl NotRunningPrompt {
             isolated(&self.client_name)
         )
     }
-
-    /// The not-running text on a terminal.
-    pub fn message(&self) -> String {
-        format!(
-            "{} wants to use {}, which is not open.\n{}",
-            isolated(&self.client_name),
-            isolated(&self.provider_name),
-            self.explanation()
-        )
-    }
 }
 
 /// The label of the client's reason, which is the client's claim.
@@ -210,9 +200,25 @@ mod tests {
             providers: vec![],
             reason: None,
         };
-        for text in [not_running.title(), chooser.question(), says(name)] {
+        let call = CallPrompt {
+            client_name: name.into(),
+            provider_name: name.into(),
+            provider_app_id: None,
+            provider_icon: None,
+            action_name: name.into(),
+            description: None,
+            arguments: vec![],
+            reason: None,
+        };
+        for text in [
+            not_running.title(),
+            chooser.question(),
+            says(name),
+            call.undeclared(),
+        ] {
             assert!(text.contains(shown), "{text:?}");
         }
+        assert_eq!(call.question().matches(shown).count(), 3);
         let heading = &level_groups(name, name, &[(Level::Prompt, "A".into())])[0].heading;
         assert_eq!(heading.matches(shown).count(), 2, "{heading:?}");
     }

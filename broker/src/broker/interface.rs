@@ -6,7 +6,7 @@ use super::{
 };
 use crate::actions::Level;
 use crate::desktop::is_valid_bus_name;
-use crate::json::{self, Node};
+use crate::json;
 use crate::store::ClientKey;
 use std::collections::HashMap;
 use std::future::Future;
@@ -146,7 +146,7 @@ where
 
 struct PreparedInvoke {
     target: Option<InvokeTarget>,
-    parsed: Node,
+    prompt_arguments: Vec<(String, String)>,
     reason: Option<String>,
     activation_token: Option<String>,
     waiting_slot: Option<WaitingForPromptSlot>,
@@ -287,7 +287,7 @@ impl VerbsInterface {
         let sender = sender_of(&hdr)?;
         let inner = &self.inner;
         let key = inner.caller_with_app_id(&sender).await?;
-        let parsed = json::check_arguments(&arguments);
+        let prompt_arguments = json::check_arguments(&arguments);
         let reason = reason_option(&options);
         let activation_token = string_option(&options, "activation_token");
         let prepare = |st: &mut State| {
@@ -313,8 +313,8 @@ impl VerbsInterface {
                 None if connection.actions.contains_key(&action) => None,
                 None => return Err(access_denied("not allowed")),
             };
-            let parsed =
-                parsed.map_err(|e| fdo::Error::InvalidArgs(format!("invalid arguments: {e}")))?;
+            let prompt_arguments = prompt_arguments
+                .map_err(|e| fdo::Error::InvalidArgs(format!("invalid arguments: {e}")))?;
             let (reason, activation_token) = (reason?, activation_token?);
             let mut waiting_slot = None;
             if target
@@ -336,7 +336,7 @@ impl VerbsInterface {
             }
             Ok(PreparedInvoke {
                 target,
-                parsed,
+                prompt_arguments,
                 reason,
                 activation_token,
                 waiting_slot,
@@ -350,7 +350,7 @@ impl VerbsInterface {
                 app_id: call_app_id,
                 action: call_action,
                 arguments,
-                parsed: prepared.parsed,
+                prompt_arguments: prepared.prompt_arguments,
                 reason: prepared.reason,
                 activation_token: prepared.activation_token,
                 request,

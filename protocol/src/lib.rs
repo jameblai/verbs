@@ -1,6 +1,6 @@
 //! What the broker sends its prompt helper (`verbs-prompter`) and settings
-//! helper (`verbs-settings`), what they answer, and the texts every prompter
-//! shows, so the terminal and the windows say the same thing.
+//! helper (`verbs-settings`), what they answer, and the texts the windows
+//! show.
 
 mod escape;
 mod level;

@@ -21,15 +21,14 @@ on Fedora).
 ## Running
 
 ```sh
-verbs-broker [--prompter gui|tty|fixed:allow|fixed:deny] [--helper-dir DIR]
+verbs-broker [--prompter gui|fixed:allow|fixed:deny] [--helper-dir DIR]
              [--state-dir DIR]
 ```
 
 - `--prompter gui`, the default, shows prompts in windows drawn by
   `verbs-prompter`. Without a display the windows cannot be shown, so
   requests that need a prompt end with `prompt_unavailable`.
-- `--prompter tty` asks on the broker's controlling terminal, and
-  `--prompter fixed:allow` and `fixed:deny` answer every prompt without
+- `--prompter fixed:allow` and `fixed:deny` answer every prompt without
   asking. They are for development and tests only and do not meet the spec's
   requirements for prompts.
 - `--helper-dir DIR` is where `verbs-prompter` and `verbs-settings` are. By

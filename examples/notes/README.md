@@ -23,7 +23,7 @@ From the repository root, on a Linux desktop session:
 ```sh
 bun install
 cargo build
-target/debug/verbs-broker              # shows prompt windows; --prompter tty asks in its terminal
+target/debug/verbs-broker              # shows prompt windows
 bun run --cwd examples/notes install-desktop  # writes ~/.local/share/applications/nz.blair.VerbsNotes.desktop
 bun run --cwd examples/notes start            # builds and opens the window
 ```

@@ -1,7 +1,7 @@
 use super::{Inner, Outcome, PROVIDER_INTERFACE, PromptOpen, Reason, RequestHandle};
 use crate::actions::Action;
 use crate::desktop::object_path_for;
-use crate::json::{self, Node, Value as JValue};
+use crate::json;
 use crate::prompt::{
     Answer, CallPrompt, Choice, ChooserPrompt, ConnectionPrompt, NotRunningPrompt, PromptArgument,
     ProviderChoice,
@@ -41,7 +41,7 @@ pub(super) struct InvokeCall {
     pub(super) app_id: String,
     pub(super) action: String,
     pub(super) arguments: String,
-    pub(super) parsed: Node,
+    pub(super) prompt_arguments: Vec<(String, String)>,
     pub(super) reason: Option<String>,
     pub(super) activation_token: Option<String>,
     pub(super) request: RequestHandle,
@@ -363,17 +363,15 @@ impl Inner {
     }
 
     fn call_prompt(&self, c: &InvokeCall, action: &Action) -> CallPrompt {
-        let arguments = match &c.parsed.value {
-            JValue::Object(members) => members
-                .iter()
-                .map(|(k, v)| PromptArgument {
-                    name: k.clone(),
-                    value: json::render_argument_for_prompt(v),
-                    declared: action.declared_args.contains(k),
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let arguments = c
+            .prompt_arguments
+            .iter()
+            .map(|(name, value)| PromptArgument {
+                name: name.clone(),
+                value: value.clone(),
+                declared: action.declared_args.contains(name),
+            })
+            .collect();
         let index = self.state.lock().unwrap().index.clone();
         CallPrompt {
             client_name: index.display_name(&c.key.app_id),
