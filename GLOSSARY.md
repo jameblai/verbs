@@ -15,7 +15,7 @@ _Avoid_: Server, host, plugin, extension, target
 
 **Client**:
 A program that calls **actions**, such as an AI assistant or a script.
-_Avoid_: Agent, consumer, and assistant when used as a synonym for **client**
+_Avoid_: Agent, consumer and assistant when used as a synonym for **client**
 
 **Broker**:
 The user-session service between **clients** and **providers** that implements
@@ -63,7 +63,7 @@ _Avoid_: Handle, token, job ID
 **Connection**:
 The user's permission for one **client** to use one **provider**'s **actions**.
 It is not a D-Bus connection, which is one process attached to the bus.
-_Avoid_: Grant, link, pairing, authorization, session
+_Avoid_: Grant, link, pairing, authorisation, session
 
 **Prompt**:
 The Allow/Deny window the **broker** shows the user, for a **connection** or

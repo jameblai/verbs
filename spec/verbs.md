@@ -122,7 +122,7 @@ the names Flatpak uses for its own applications.
 An unsandboxed caller can call `SetName` once per D-Bus connection, before any
 other method, to choose its app ID. A rejected `SetName` does not count, so the
 caller can try again. The broker MUST reject `SetName` from sandboxed callers,
-for names that are not valid D-Bus well-known names, and for the app ID of an
+for names that are not valid D-Bus well-known names and for the app ID of an
 installed Flatpak. The caller needs no desktop file. A second `SetName`, or one
 after any other method call except `OpenSettings`, fails with
 `org.freedesktop.DBus.Error.AccessDenied`.
@@ -142,7 +142,7 @@ in it. Command-line clients SHOULD therefore call `SetName`.
 
 The broker MAY restart. Clients SHOULD watch the owner of `nz.blair.Verbs`,
 treat their open requests as ended with reason `failed` when the previous
-broker leaves the bus, and call `SetName` again if they used it.
+broker leaves the bus and call `SetName` again if they used it.
 
 ## 4. Providers
 
@@ -265,7 +265,7 @@ Example:
 
 As in MCP, a provider SHOULD use names of 1 to 128 characters containing only
 ASCII letters, digits, `_`, `-` and `.`. A provider MUST NOT use an empty name,
-a name longer than 1024 bytes in UTF-8, a name containing U+0000, or the same
+a name longer than 1024 bytes in UTF-8, a name containing U+0000 or the same
 name for two actions.
 
 The broker handles invalid definitions with these rules, and MUST NOT drop
@@ -349,7 +349,7 @@ A client can have one `RequestConnection` open at a time, as listed in Section 1
 ### 6.2 What is stored
 
 For each connection the broker stores the client's and the provider's app IDs,
-whether the client was sandboxed, and the approved actions, each with its name
+whether the client was sandboxed and the approved actions, each with its name
 and confirmation level. A connection applies only to callers that are sandboxed
 or unsandboxed in the same way, so a connection approved for a command-line
 program never passes to a Flatpak that later uses the same app ID. The broker
@@ -479,7 +479,7 @@ application's desktop file where there is one and the app ID otherwise.
 ### 8.1 Connection prompt
 
 The connection prompt names the client and the provider, shows the provider's
-app ID under its name, lists the actions grouped by level, and shows the
+app ID under its name, lists the actions grouped by level and shows the
 client's reason. When the client is already connected, it lists only the
 actions waiting for approval under Section 6.2. For example:
 
@@ -521,7 +521,7 @@ the user allows the call.
 
 The broker MUST show at most one call prompt per client at a time, and MUST
 queue that client's further `always` calls until the prompt is answered. The
-prompt on screen counts toward the limit on waiting calls in Section 10.
+prompt on screen counts towards the limit on waiting calls in Section 10.
 
 If the broker cannot show a prompt, or the user denies it, the broker grants
 nothing and never contacts the provider. When the user denies a call prompt,
@@ -540,8 +540,8 @@ connection ends.
 
 `RequestConnection` and `Invoke` can wait for the user or for a long action,
 longer than the 25-second default timeout of many D-Bus libraries. The client
-therefore passes a request ID of its own choosing, the method replies at once,
-and the broker later sends exactly one `Finished` signal for that request ID:
+therefore passes a request ID of its own choosing and the method replies at
+once. The broker later sends exactly one `Finished` signal for that request ID:
 
 - request IDs and `Finished` belong to the D-Bus connection that made the
   request. The broker MUST reject a request ID the connection already uses
@@ -601,7 +601,7 @@ validate arguments themselves.
 ### 9.4 Forwarding
 
 For each call it forwards, the broker calls the provider's `Invoke` with a new
-call ID, waits without a timeout for its reply, and sends the result to the
+call ID, waits without a timeout for its reply and sends the result to the
 client. The broker checks that the provider's result is a JSON object within
 the limits in Section 10 and passes it on unchanged. Anything else ends the
 call with reason `failed`. The provider receives a context with `caller_app_id`

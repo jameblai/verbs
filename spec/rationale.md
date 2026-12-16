@@ -84,7 +84,7 @@ separate permission for every application it calls.
 An earlier draft labelled app IDs as verified or unverified, counting a Flatpak
 as verified only if none of its permissions let it escape the sandbox. Keeping
 that permission list accurate was hard. It marked most Flathub applications
-unverified, and users would have learned to ignore the label.
+unverified, and users would have learnt to ignore the label.
 
 Verbs follows xdg-desktop-portal instead. A sandboxed application's app ID
 comes from its sandbox, so the application cannot fake it. An unsandboxed

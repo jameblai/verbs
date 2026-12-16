@@ -30,7 +30,7 @@ await provider.close();
   as Zod 4, ArkType or Valibot.
 - `confirmation` is `"none"`, `"prompt"` or `"always"`, and defaults to
   `"always"`.
-- Return a string, an object matching `output`, or `fail(message)` for
+- Return a string, an object matching `output` or `fail(message)` for
   user-facing errors. Call `provider.setActions(...)` to update actions at
   runtime.
 
@@ -54,8 +54,9 @@ else console.error(result.error.message);
 await client.close();
 ```
 
-Use `listApps`, `requestConnection` or `chooseApp`, and `listActions` before
-`invoke`. Pass `name` to `connectClient` when running without a process app ID.
+Call `listApps`, then `requestConnection` or `chooseApp`, then `listActions`
+before `invoke`. Pass `name` to `connectClient` when running without a process
+app ID.
 
 ## Notes
 
