@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseInvocation, type Command } from "../src/args.ts";
+import { helpText, parseInvocation, type Command } from "../src/args.ts";
 
 const command = (...argv: string[]): Command => {
   const parsed = parseInvocation(argv);
@@ -58,6 +58,7 @@ test("commands with an app ID", () => {
   });
   expect(command("help", "--help")).toEqual({ kind: "help" });
   expect(command("-h")).toEqual({ kind: "help" });
+  expect(command("call", "--help")).toEqual({ kind: "help", topic: "call" });
 });
 
 test("call takes JSON unchanged", () => {
@@ -130,4 +131,28 @@ test("usage errors", () => {
     "--reason is only for connect and call",
   );
   expect(usageError("apps", "--bogus")).toContain("--bogus");
+});
+
+test("help lists every command and only the global options", () => {
+  const help = helpText();
+  for (const kind of [
+    "apps",
+    "connect",
+    "disconnect",
+    "actions",
+    "call",
+    "settings",
+  ])
+    expect(help).toContain(`  ${kind}`);
+  expect(help).toContain("--app-id ID");
+  expect(help).not.toContain("--reason");
+  expect(help).not.toContain("--arg");
+});
+
+test("command help adds that command's own options", () => {
+  expect(helpText("call")).toContain("--arg key=value");
+  expect(helpText("call")).toContain("--reason TEXT");
+  expect(helpText("connect")).toContain("--reason TEXT");
+  expect(helpText("connect")).not.toContain("--arg");
+  expect(helpText("apps")).not.toContain("--reason");
 });

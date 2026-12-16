@@ -6,8 +6,11 @@ import type { OutputFormat } from "./output.ts";
 
 export const DEFAULT_APP_ID = "nz.blair.VerbsCli";
 
+export type CommandKind =
+  "apps" | "connect" | "disconnect" | "actions" | "call" | "settings";
+
 export type Command =
-  | { readonly kind: "help" }
+  | { readonly kind: "help"; readonly topic?: CommandKind }
   | { readonly kind: "apps" }
   | { readonly kind: "settings" }
   | {
@@ -31,22 +34,31 @@ export interface Invocation {
   readonly appId: string;
 }
 
-export const USAGE = `Usage: verbs [--app-id ID] [--json] <command>
+interface CommandHelp {
+  readonly usage: string;
+  readonly summary: string;
+}
 
-Commands:
-  apps                                    List providers
-  connect <app-id> [--reason TEXT]        Ask the user to connect to a provider
-  disconnect <app-id>                     Remove the connection to a provider
-  actions <app-id>                        List the approved actions of a provider
-  call <app-id> <action> [JSON | --arg key=value | --arg key:=JSON ...] [--reason TEXT]
-                                          Call an action and print its result
-  settings                                Show the broker's settings window
-
-Options:
-  --app-id ID   The app ID to call the broker as (default ${DEFAULT_APP_ID})
-  --json        Print results and errors as JSON
-  -h, --help    Show this help
-`;
+const commands = {
+  apps: { usage: "apps", summary: "List providers" },
+  connect: {
+    usage: "connect <app-id>",
+    summary: "Ask the user to connect to a provider",
+  },
+  disconnect: {
+    usage: "disconnect <app-id>",
+    summary: "Remove the connection to a provider",
+  },
+  actions: {
+    usage: "actions <app-id>",
+    summary: "List the approved actions of a provider",
+  },
+  call: {
+    usage: "call <app-id> <action> [JSON]",
+    summary: "Call an action and print its result",
+  },
+  settings: { usage: "settings", summary: "Show the broker's settings window" },
+} as const satisfies Record<CommandKind, CommandHelp>;
 
 const options = {
   "app-id": { type: "string" },
@@ -56,9 +68,99 @@ const options = {
   help: { type: "boolean", short: "h" },
 } as const;
 
+type OptionName = keyof typeof options;
+
 type Values = ReturnType<
   typeof parseArgs<{ options: typeof options; allowPositionals: true }>
 >["values"];
+
+interface OptionHelp {
+  readonly label: string;
+  readonly summary: string;
+  readonly only?: readonly CommandKind[];
+}
+
+const optionHelp = {
+  reason: {
+    label: "--reason TEXT",
+    summary: "Why the connection or call is needed, shown to the user",
+    only: ["connect", "call"],
+  },
+  arg: {
+    label: "--arg key=value",
+    summary: "A string argument, or key:=JSON for any value; repeatable",
+    only: ["call"],
+  },
+  "app-id": {
+    label: "--app-id ID",
+    summary: `The app ID to call the broker as (default ${DEFAULT_APP_ID})`,
+  },
+  json: { label: "--json", summary: "Print results and errors as JSON" },
+  help: {
+    label: "-h, --help",
+    summary: "Show help, for a command if one is given",
+  },
+} as const satisfies Record<OptionName, OptionHelp>;
+
+// SAFETY: optionHelp is an object literal checked against Record<OptionName, OptionHelp>, so its keys are exactly the option names.
+const optionNames = Object.keys(optionHelp) as OptionName[];
+
+function onlyFor(name: OptionName): readonly CommandKind[] | undefined {
+  const help: OptionHelp = optionHelp[name];
+  return help.only;
+}
+
+function isCommandKind(value: string): value is CommandKind {
+  return Object.hasOwn(commands, value);
+}
+
+export function helpText(topic?: CommandKind): string {
+  const global = optionRows(
+    optionNames.filter((name) => onlyFor(name) === undefined),
+  );
+  if (topic === undefined)
+    return [
+      "Usage: verbs [options] <command>",
+      "",
+      "Commands:",
+      ...table(
+        Object.values(commands).map(
+          ({ usage: line, summary }) => [line, summary] as const,
+        ),
+      ),
+      "",
+      "Options:",
+      ...table(global),
+      "",
+      "Run verbs <command> --help for a command's own options.",
+      "",
+    ].join("\n");
+  const own = optionNames.filter(
+    (name) => onlyFor(name)?.includes(topic) ?? false,
+  );
+  return [
+    `Usage: verbs [options] ${commands[topic].usage}`,
+    "",
+    commands[topic].summary,
+    "",
+    "Options:",
+    ...table([...optionRows(own), ...global]),
+    "",
+  ].join("\n");
+}
+
+function optionRows(
+  names: readonly OptionName[],
+): (readonly [string, string])[] {
+  return names.map(
+    (name) => [optionHelp[name].label, optionHelp[name].summary] as const,
+  );
+}
+
+function table(rows: readonly (readonly [string, string])[]): string[] {
+  const width = Math.max(...rows.map(([left]) => left.length)) + 2;
+  return rows.map(([left, right]) => `  ${left.padEnd(width)}${right}`);
+}
 
 export function parseInvocation(
   argv: readonly string[],
@@ -73,7 +175,7 @@ export function parseInvocation(
   }
   const { values, positionals } = parsed;
   const command = values.help
-    ? ok<Command>({ kind: "help" })
+    ? ok(helpCommand(positionals[0]))
     : parseCommand(positionals, values);
   if (!command.success) return command;
   return ok({
@@ -89,10 +191,15 @@ function parseCommand(
 ): Result<Command, UsageError> {
   const [kind, ...rest] = positionals;
   if (kind === undefined) return usage("missing command");
-  if (values.arg !== undefined && kind !== "call")
-    return usage("--arg is only for call");
-  if (values.reason !== undefined && kind !== "connect" && kind !== "call")
-    return usage("--reason is only for connect and call");
+  for (const name of optionNames) {
+    const only = onlyFor(name);
+    if (
+      only !== undefined &&
+      values[name] !== undefined &&
+      !only.some((allowed) => allowed === kind)
+    )
+      return usage(`--${name} is only for ${only.join(" and ")}`);
+  }
   switch (kind) {
     case "apps":
     case "settings":
@@ -127,6 +234,12 @@ function parseCommand(
     default:
       return usage(`unknown command: ${kind}`);
   }
+}
+
+function helpCommand(topic: string | undefined): Command {
+  return topic !== undefined && isCommandKind(topic)
+    ? { kind: "help", topic }
+    : { kind: "help" };
 }
 
 function unexpected(extra: readonly string[]): Result<never, UsageError> {

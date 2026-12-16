@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { parseInvocation, USAGE } from "./args.ts";
+import { helpText, parseInvocation } from "./args.ts";
 import type { CliError } from "./errors.ts";
 import { exitCodeFor } from "./exit-codes.ts";
 import { formatError, formatOutcome, type OutputFormat } from "./output.ts";
@@ -9,7 +9,8 @@ const argv = process.argv.slice(2);
 const invocation = parseInvocation(argv);
 if (!invocation.success)
   fail(invocation.error, argv.includes("--json") ? "json" : "text");
-else if (invocation.data.command.kind === "help") process.stdout.write(USAGE);
+else if (invocation.data.command.kind === "help")
+  process.stdout.write(helpText(invocation.data.command.topic));
 else {
   const { command, output, appId } = invocation.data;
   const controller = new AbortController();

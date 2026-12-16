@@ -23,6 +23,9 @@ verbs --app-id org.example.Script apps
 | `call <app-id> <action> [JSON \| --arg ...]` | Calls an action and prints its result. Takes `--reason TEXT`             |
 | `settings`                                   | Shows the broker's settings window, where the user removes connections   |
 
+`verbs --help` lists the commands, and `verbs <command> --help` adds that
+command's own options.
+
 Arguments to `call` are a JSON object, passed on as written, or built from
 `--arg key=value` (a string) and `--arg key:=JSON` (any JSON value).
 
