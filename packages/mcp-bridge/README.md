@@ -15,15 +15,15 @@ two tools to find and connect to apps.
         "/path/to/verbs/packages/mcp-bridge/src/main.ts",
         "--app-id",
         "com.example.Assistant"
-      ],
-      "env": { "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus" }
+      ]
     }
   }
 }
 ```
 
-Set `DBUS_SESSION_BUS_ADDRESS` in `env` if the MCP client does not pass its
-own environment on to servers.
+If the MCP client does not pass `DBUS_SESSION_BUS_ADDRESS` on, the bridge
+uses the user bus socket in `XDG_RUNTIME_DIR` or `/run/user/<uid>`. Set the
+variable in `env` only to use another bus.
 
 ### Identity
 
