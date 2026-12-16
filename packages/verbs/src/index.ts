@@ -25,6 +25,7 @@ export {
   type Client,
   type ClientEvents,
   type ClientOptions,
+  type Connection,
   type ConnectClientError,
   type DisconnectError,
   type InvokeError,
@@ -59,7 +60,7 @@ export {
   type BrokerMethod,
   type RequestMethod,
 } from "./errors.ts";
-export { err, ok, type Err, type Ok, type Result } from "./result.ts";
+export type { Result } from "./result.ts";
 export type { BusOptions } from "./dbus.ts";
 export type { Confirmation } from "./constants.ts";
 export type {

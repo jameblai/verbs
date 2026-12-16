@@ -80,6 +80,12 @@ export interface AppInfo {
   readonly pending: boolean | undefined;
 }
 
+/** A provider this client is connected to, as {@link Client.requestConnection} returns it. */
+export interface Connection {
+  /** The provider's app ID; the one the user picked when the request named none. */
+  readonly appId: string;
+}
+
 /** Options for {@link Client.requestConnection}. */
 export interface RequestConnectionOptions {
   /** Why the client wants to connect, shown as the client's claim. At most 256 characters. */
@@ -123,7 +129,7 @@ export type BrokerFailure =
 export type RequestOutcomeError =
   Denied | NotRunning | PromptUnavailable | Cancelled | RequestFailed;
 
-/** Failures of {@link connectClient}. */
+/** Errors {@link connectClient} throws. */
 export type ConnectClientError =
   | InvalidAppId
   | BusFailed
@@ -175,12 +181,12 @@ export interface Client extends AsyncDisposable {
    *
    * @param appId - The provider's app ID, or `""` to let the user choose.
    * @param options - Reason, activation token and abort signal.
-   * @returns The connected provider's app ID once connected.
+   * @returns The connected provider once connected.
    */
   requestConnection(
     appId: string,
     options?: RequestConnectionOptions,
-  ): Promise<Result<string, RequestConnectionError>>;
+  ): Promise<Result<Connection, RequestConnectionError>>;
   /**
    * Removes this client's connection to a provider, if any.
    *
@@ -398,9 +404,9 @@ class ClientImpl extends EventEmitter implements Client {
       [SIGNAL_RULE],
       "",
     );
-    if (added._tag === "err") return added;
+    if (!added.success) return added;
     const watching = await this.#broker.start();
-    if (watching._tag === "err") return watching;
+    if (!watching.success) return watching;
     return this.#ensureName();
   }
 
@@ -420,8 +426,8 @@ class ClientImpl extends EventEmitter implements Client {
       return Promise.resolve(ok());
     this.#nameInFlight ??= this.#callBroker("SetName", "s", [name], "")
       .then((reply): Result<void, NameError> => {
-        if (reply._tag === "ok") {
-          this.#nameAcceptedBy = reply.value.sender;
+        if (reply.success) {
+          this.#nameAcceptedBy = reply.data.sender;
           return ok();
         }
         const error = reply.error;
@@ -490,20 +496,20 @@ class ClientImpl extends EventEmitter implements Client {
   ): Promise<Result<Body<S>, CallError | NameError | ClientClosed>> {
     if (this.#closed) return err(new ClientClosed());
     const named = await this.#ensureName();
-    if (named._tag === "err") return named;
+    if (!named.success) return named;
     const reply = await this.#callBroker(
       method,
       signature,
       body,
       replySignature,
     );
-    return reply._tag === "ok" ? ok(reply.value.body) : reply;
+    return reply.success ? ok(reply.data.body) : reply;
   }
 
   async listApps(): Promise<Result<AppInfo[], ListAppsError>> {
     const reply = await this.#call("ListApps", "a{sv}", [{}], "a(sa{sv})");
-    if (reply._tag === "err") return err(withoutRequestErrors(reply.error));
-    const [apps] = reply.value;
+    if (!reply.success) return err(withoutRequestErrors(reply.error));
+    const [apps] = reply.data;
     return ok(
       apps.map(([appId, details]) => ({
         appId,
@@ -527,7 +533,7 @@ class ClientImpl extends EventEmitter implements Client {
     const { signal } = options;
     if (this.#closed) return err(new ClientClosed());
     const named = await this.#ensureName();
-    if (named._tag === "err") return named;
+    if (!named.success) return named;
     if (signal?.aborted) return err(new Cancelled(method, undefined));
     const requestId = randomBytes(16).toString("hex");
     const requestOptions: Record<string, VariantValue> = {};
@@ -556,7 +562,7 @@ class ClientImpl extends EventEmitter implements Client {
         [...makeBody(requestId), requestOptions],
         "",
       );
-      if (sent._tag === "err") {
+      if (!sent.success) {
         this.#pending.delete(requestId);
         return sent;
       }
@@ -569,10 +575,10 @@ class ClientImpl extends EventEmitter implements Client {
   async requestConnection(
     appId: string,
     options: RequestConnectionOptions = {},
-  ): Promise<Result<string, RequestConnectionError>> {
+  ): Promise<Result<Connection, RequestConnectionError>> {
     if (appId !== "") {
       const parsed = parseAppId(appId);
-      if (parsed._tag === "err") return parsed;
+      if (!parsed.success) return parsed;
     }
     const results = await this.#request(
       "RequestConnection",
@@ -580,33 +586,33 @@ class ClientImpl extends EventEmitter implements Client {
       (id) => [id, appId],
       options,
     );
-    if (results._tag === "err") return results;
-    const connected = vardictString(results.value, "app_id");
+    if (!results.success) return results;
+    const connected = vardictString(results.data, "app_id");
     return connected === undefined
       ? err(new InvalidReply("RequestConnection", "Finished has no app_id"))
-      : ok(connected);
+      : ok({ appId: connected });
   }
 
   async disconnect(appId: string): Promise<Result<void, DisconnectError>> {
     const parsed = parseAppId(appId);
-    if (parsed._tag === "err") return parsed;
-    const reply = await this.#call("Disconnect", "s", [parsed.value], "");
-    return reply._tag === "ok" ? ok() : err(withoutRequestErrors(reply.error));
+    if (!parsed.success) return parsed;
+    const reply = await this.#call("Disconnect", "s", [parsed.data], "");
+    return reply.success ? ok() : err(withoutRequestErrors(reply.error));
   }
 
   async listActions(
     appId: string,
   ): Promise<Result<ActionDefinition[], ListActionsError>> {
     const parsed = parseAppId(appId);
-    if (parsed._tag === "err") return parsed;
+    if (!parsed.success) return parsed;
     const reply = await this.#call(
       "ListActions",
       "sa{sv}",
-      [parsed.value, {}],
+      [parsed.data, {}],
       "s",
     );
-    if (reply._tag === "err") return err(withoutRequestErrors(reply.error));
-    const actions = parseActionList(reply.value[0]);
+    if (!reply.success) return err(withoutRequestErrors(reply.error));
+    const actions = parseActionList(reply.data[0]);
     return actions
       ? ok(actions)
       : err(
@@ -624,17 +630,17 @@ class ClientImpl extends EventEmitter implements Client {
     options: InvokeOptions = {},
   ): Promise<Result<CallToolResult, InvokeError>> {
     const parsed = parseAppId(appId);
-    if (parsed._tag === "err") return parsed;
+    if (!parsed.success) return parsed;
     const argumentsJson =
       typeof args === "string" ? args : JSON.stringify(args);
     const results = await this.#request(
       "Invoke",
       "ssssa{sv}",
-      (id) => [id, parsed.value, action, argumentsJson],
+      (id) => [id, parsed.data, action, argumentsJson],
       options,
     );
-    if (results._tag === "err") return results;
-    const result = parseCallToolResult(vardictString(results.value, "result"));
+    if (!results.success) return results;
+    const result = parseCallToolResult(vardictString(results.data, "result"));
     return result
       ? ok(result)
       : err(
@@ -662,24 +668,33 @@ class ClientImpl extends EventEmitter implements Client {
  * then calls `SetName` if a name is given. The broker need not be running;
  * method calls start it by D-Bus activation where it is installed.
  *
+ * Close it with {@link Client.close}, or declare it with `await using` to
+ * close it at the end of the scope.
+ *
  * @param options - The bus address and the name to claim.
  * @returns The connected client.
+ * @throws {InvalidAppId} When the name is not a valid app ID.
+ * @throws {BusFailed} When the session bus cannot be reached.
+ * @throws {BrokerGone} When `SetName` finds no broker.
+ * @throws {BrokerError} When the broker fails `SetName` with another error.
+ * @throws {InvalidReply} When the broker's reply to `SetName` is malformed.
+ * @throws {NameRejected} When the broker refuses the name.
  */
 export async function connectClient(
   options: ClientOptions = {},
-): Promise<Result<Client, ConnectClientError>> {
+): Promise<Client> {
   const { name } = options;
   if (name !== undefined) {
     const parsed = parseAppId(name);
-    if (parsed._tag === "err") return parsed;
+    if (!parsed.success) throw parsed.error;
   }
   const bus = await openBus(options);
-  if (bus._tag === "err") return bus;
-  const client = new ClientImpl(bus.value, name);
+  if (!bus.success) throw bus.error;
+  const client = new ClientImpl(bus.data, name);
   const started = await client.start();
-  if (started._tag === "err") {
+  if (!started.success) {
     await client.close();
-    return started;
+    throw started.error;
   }
-  return ok(client);
+  return client;
 }

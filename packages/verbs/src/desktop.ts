@@ -1,7 +1,5 @@
 import { parseAppId } from "./actions.ts";
 import { PROVIDER_INTERFACE } from "./constants.ts";
-import type { InvalidAppId } from "./errors.ts";
-import { ok, type Result } from "./result.ts";
 
 /** Fields of the `[Desktop Entry]` group written by {@link desktopEntry}. */
 export interface DesktopEntryOptions {
@@ -37,14 +35,13 @@ function escapeValue(value: string): string {
  * `$XDG_DATA_HOME/applications/<appId>.desktop` or the system equivalent.
  *
  * @param options - The fields of the desktop file.
- * @returns The file's text, or `InvalidAppId` when the app ID is not a valid
- * D-Bus bus name and so cannot be a provider.
+ * @returns The file's text.
+ * @throws {InvalidAppId} When the app ID is not a valid D-Bus bus name and so
+ * cannot be a provider.
  */
-export function desktopEntry(
-  options: DesktopEntryOptions,
-): Result<string, InvalidAppId> {
+export function desktopEntry(options: DesktopEntryOptions): string {
   const appId = parseAppId(options.appId);
-  if (appId._tag === "err") return appId;
+  if (!appId.success) throw appId.error;
   const implementsList = [
     PROVIDER_INTERFACE,
     ...(options.implements ?? []).filter((i) => i !== PROVIDER_INTERFACE),
@@ -62,5 +59,5 @@ export function desktopEntry(
   if (options.noDisplay) lines.push("NoDisplay=true");
   if (options.dbusActivatable) lines.push("DBusActivatable=true");
   lines.push(`Implements=${implementsList.map((i) => `${i};`).join("")}`);
-  return ok(lines.join("\n") + "\n");
+  return lines.join("\n") + "\n";
 }

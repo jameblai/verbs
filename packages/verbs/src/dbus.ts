@@ -333,7 +333,7 @@ export class NameOwnerWatcher {
       [this.#rule],
       "",
     );
-    if (added._tag === "err") return added;
+    if (!added.success) return added;
     const owner = await callBusDaemonFor(
       this.bus,
       "GetNameOwner",
@@ -341,7 +341,7 @@ export class NameOwnerWatcher {
       [this.name],
       "s",
     );
-    if (owner._tag === "ok") this.#set(owner.value[0]);
+    if (owner.success) this.#set(owner.data[0]);
     else if (
       owner.error.dbusName !== "org.freedesktop.DBus.Error.NameHasNoOwner"
     )

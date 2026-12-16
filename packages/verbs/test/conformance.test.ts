@@ -37,7 +37,7 @@ describeDBus("conformance: arguments.json over D-Bus (Section 9.3)", () => {
       });
     };
     try {
-      await using client = unwrap(await connectClient());
+      await using client = await connectClient();
       for (const c of argumentCases) {
         unwrap(await client.invoke("org.example.Mail", "send", c.arguments));
         expect(broker.calls.at(-1)!.body[3]).toBe(c.arguments);
@@ -51,20 +51,18 @@ describeDBus("conformance: arguments.json over D-Bus (Section 9.3)", () => {
     const broker = await FakeBroker.start();
     const seen: string[] = [];
     try {
-      await using provider = unwrap(
-        await createProvider({
-          appId: "org.example.Conformance",
-          actions: {
-            raw: defineAction({
-              input: fromJsonSchema({ type: "object" }),
-              handler: (_, { rawArguments }) => {
-                seen.push(rawArguments);
-                return "ok";
-              },
-            }),
-          },
-        }),
-      );
+      await using provider = await createProvider({
+        appId: "org.example.Conformance",
+        actions: {
+          raw: defineAction({
+            input: fromJsonSchema({ type: "object" }),
+            handler: (_, { rawArguments }) => {
+              seen.push(rawArguments);
+              return "ok";
+            },
+          }),
+        },
+      });
       const owner = await nameOwner(broker.bus, provider.appId);
       const accepted = argumentCases.filter((c) => c.ok);
       for (const c of accepted) {

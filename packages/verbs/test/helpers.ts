@@ -22,17 +22,37 @@ import {
 } from "../src/dbus.ts";
 import type { Result } from "../src/result.ts";
 
-/** Returns the value of an ok result and throws the error of a failed one. */
+/** Returns the data of a successful result and throws the error of a failed one. */
 export function unwrap<T, E>(result: Result<T, E>): T {
-  if (result._tag === "err") throw result.error;
-  return result.value;
+  if (!result.success) throw result.error;
+  return result.data;
 }
 
-/** Returns the error of a failed result and throws for an ok one. */
+/** Returns the error of a failed result and throws for a successful one. */
 export function unwrapErr<T, E>(result: Result<T, E>): E {
-  if (result._tag === "ok")
-    throw new Error(`expected an error, got ${JSON.stringify(result.value)}`);
+  if (result.success)
+    throw new Error(`expected an error, got ${JSON.stringify(result.data)}`);
   return result.error;
+}
+
+/** Returns what a promise rejects with and throws if it resolves. */
+export async function rejection(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a rejection");
+}
+
+/** Returns what a function throws and throws if it returns. */
+export function thrown(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a throw");
 }
 
 /** Calls a method and rejects with the DBusError for an error reply, as dbus-next does. */

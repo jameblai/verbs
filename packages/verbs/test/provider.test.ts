@@ -6,7 +6,6 @@ import {
   createProvider,
   defineAction,
   fail,
-  ok,
   type ActionContext,
   type Provider,
 } from "../src/index.ts";
@@ -28,8 +27,7 @@ import {
   relayBus,
   releaseName,
   tick,
-  unwrap,
-  unwrapErr,
+  rejection,
   until,
 } from "./helpers.ts";
 
@@ -99,13 +97,11 @@ describeDBus("provider", () => {
     errors = [];
     seen = [];
     typedResult = () => ({ n: 1 });
-    provider = unwrap(
-      await createProvider({
-        appId: APP_ID,
-        actions: { echo, typed, boom },
-        onError: (e, action) => errors.push([e, action]),
-      }),
-    );
+    provider = await createProvider({
+      appId: APP_ID,
+      actions: { echo, typed, boom },
+      onError: (e, action) => errors.push([e, action]),
+    });
     owner = await nameOwner(other, APP_ID);
   });
 
@@ -254,15 +250,13 @@ describeDBus("provider", () => {
   });
 
   test("an onError that throws does not stop the reply", async () => {
-    await using throwing = unwrap(
-      await createProvider({
-        appId: `${APP_ID}.Throwing`,
-        actions: { boom },
-        onError: () => {
-          throw new Error("onError failed");
-        },
-      }),
-    );
+    await using throwing = await createProvider({
+      appId: `${APP_ID}.Throwing`,
+      actions: { boom },
+      onError: () => {
+        throw new Error("onError failed");
+      },
+    });
     await expectDBusError(
       broker.callProvider(
         await nameOwner(other, throwing.appId),
@@ -291,14 +285,12 @@ describeDBus("provider", () => {
   });
 
   test("a result over 1 MiB of JSON fails the call and goes to onError", async () => {
-    unwrap(
-      await provider.setActions({
-        huge: defineAction({
-          input: z.object({}),
-          handler: () => "x".repeat(1024 * 1024),
-        }),
+    await provider.setActions({
+      huge: defineAction({
+        input: z.object({}),
+        handler: () => "x".repeat(1024 * 1024),
       }),
-    );
+    });
     await expectDBusError(
       invoke("huge", "{}"),
       "org.freedesktop.DBus.Error.Failed",
@@ -310,7 +302,7 @@ describeDBus("provider", () => {
   });
 
   test("setActions notifies the broker from the provider's unique name", async () => {
-    expect(await provider.setActions({ echo })).toEqual(ok());
+    await provider.setActions({ echo });
     await until(() => broker.members().includes("NotifyActionsChanged"));
     expect(
       broker.calls.find((c) => c.member === "NotifyActionsChanged")!.sender,
@@ -321,14 +313,14 @@ describeDBus("provider", () => {
   test("setActions rejects names the spec forbids and lists over 4 MiB, keeping the old actions", async () => {
     for (const name of ["", "a\u0000b", "é".repeat(512) + "x"])
       expect(
-        unwrapErr(await provider.setActions({ [name]: echo, ok: echo })),
+        await rejection(provider.setActions({ [name]: echo, ok: echo })),
       ).toMatchObject({ _tag: "InvalidActionNames", names: [name] });
     const huge = defineAction({
       description: "x".repeat(4 * 1024 * 1024),
       input: z.object({}),
       handler: () => "",
     });
-    expect(unwrapErr(await provider.setActions({ huge }))).toMatchObject({
+    expect(await rejection(provider.setActions({ huge }))).toMatchObject({
       _tag: "ActionListTooLarge",
       limit: 4194304,
     });
@@ -337,18 +329,16 @@ describeDBus("provider", () => {
       "typed",
       "boom",
     ]);
-    unwrap(
-      await provider.setActions({ ["é".repeat(512)]: echo, "mail:send": echo }),
-    );
+    await provider.setActions({ ["é".repeat(512)]: echo, "mail:send": echo });
     expect(await list()).toHaveLength(2);
   });
 
   test("setActions while a call runs lets the call finish with the old handler", async () => {
     const wait = gated();
-    unwrap(await provider.setActions({ wait: wait.action }));
+    await provider.setActions({ wait: wait.action });
     const reply = invoke("wait", "{}");
     await wait.started;
-    unwrap(await provider.setActions({ echo }));
+    await provider.setActions({ echo });
     wait.release("finished");
     expect(JSON.parse((await reply).body[0]).content[0].text).toBe("finished");
     await expectDBusError(
@@ -359,13 +349,11 @@ describeDBus("provider", () => {
 
   test("closing with a call open aborts its signal and reports the undeliverable reply", async () => {
     const wait = gated();
-    const closing = unwrap(
-      await createProvider({
-        appId: `${APP_ID}.Closing`,
-        actions: { wait: wait.action },
-        onError: (e, action) => errors.push([e, action]),
-      }),
-    );
+    const closing = await createProvider({
+      appId: `${APP_ID}.Closing`,
+      actions: { wait: wait.action },
+      onError: (e, action) => errors.push([e, action]),
+    });
     broker
       .callProvider(
         await nameOwner(other, closing.appId),
@@ -387,17 +375,17 @@ describeDBus("provider", () => {
     await provider.close();
     await provider.close();
     await expect(nameOwner(other, APP_ID)).rejects.toThrow();
-    provider = unwrap(await createProvider({ appId: APP_ID, actions: {} }));
+    provider = await createProvider({ appId: APP_ID, actions: {} });
   });
 
   test("follows changes of the broker owner and aborts running calls", async () => {
     const wait = gated();
-    unwrap(await provider.setActions({ wait: wait.action }));
+    await provider.setActions({ wait: wait.action });
     void invoke("wait", "{}").catch(() => undefined);
     const context = await wait.started;
     await broker.stop();
     await until(() => context.signal.aborted);
-    unwrap(await provider.setActions({ echo, typed }));
+    await provider.setActions({ echo, typed });
     broker = await FakeBroker.start();
     expect(await list()).toHaveLength(2);
     await expectDBusError(
@@ -417,17 +405,15 @@ describeDBus("provider", () => {
   test("a lost bus connection goes to onError without an action name, and setActions and close still return", async () => {
     const relay = await relayBus();
     const busErrors: [unknown, string | undefined][] = [];
-    const cutOff = unwrap(
-      await createProvider({
-        appId: `${APP_ID}.CutOff`,
-        busAddress: relay.busAddress,
-        actions: {},
-        onError: (e, action) => busErrors.push([e, action]),
-      }),
-    );
+    const cutOff = await createProvider({
+      appId: `${APP_ID}.CutOff`,
+      busAddress: relay.busAddress,
+      actions: {},
+      onError: (e, action) => busErrors.push([e, action]),
+    });
     relay.cut();
     await tick(200);
-    expect(await cutOff.setActions({})).toEqual(ok());
+    expect(await cutOff.setActions({})).toBeUndefined();
     expect(busErrors.length).toBeGreaterThan(0);
     expect(busErrors[0]![1]).toBeUndefined();
     await cutOff.close();
@@ -470,9 +456,10 @@ describeDBus("createProvider", () => {
       `type='signal',member='NameOwnerChanged',arg0='${APP_ID}'`,
     ]);
     try {
-      await using _provider = unwrap(
-        await createProvider({ appId: APP_ID, actions: {} }),
-      );
+      await using _provider = await createProvider({
+        appId: APP_ID,
+        actions: {},
+      });
       expect((await appeared.promise).body[0]).toBe("[]");
     } finally {
       await broker.stop();
@@ -482,28 +469,26 @@ describeDBus("createProvider", () => {
   test("fails with InvalidActionNames, InvalidAppId, NameTaken and BusFailed", async () => {
     const action = defineAction({ input: z.object({}), handler: () => "" });
     expect(
-      unwrapErr(
-        await createProvider({ appId: APP_ID, actions: { "": action } }),
+      await rejection(
+        createProvider({ appId: APP_ID, actions: { "": action } }),
       ),
     ).toMatchObject({ _tag: "InvalidActionNames", names: [""] });
     expect(
-      unwrapErr(await createProvider({ appId: "firefox", actions: {} })),
+      await rejection(createProvider({ appId: "firefox", actions: {} })),
     ).toMatchObject({ _tag: "InvalidAppId", appId: "firefox" });
-    await using first = unwrap(
-      await createProvider({ appId: APP_ID, actions: {} }),
-    );
+    await using first = await createProvider({ appId: APP_ID, actions: {} });
     expect(
-      unwrapErr(await createProvider({ appId: APP_ID, actions: {} })),
+      await rejection(createProvider({ appId: APP_ID, actions: {} })),
     ).toMatchObject({ _tag: "NameTaken", appId: APP_ID });
     expect(first.appId).toBe(APP_ID);
     expect(
-      unwrapErr(
-        await createProvider({
+      await rejection(
+        createProvider({
           appId: APP_ID,
           actions: {},
           busAddress: "unix:path=/nonexistent",
         }),
-      )._tag,
-    ).toBe("BusFailed");
+      ),
+    ).toMatchObject({ _tag: "BusFailed" });
   });
 });

@@ -14,7 +14,6 @@ describeDBus("examples", () => {
     const broker = await FakeBroker.start();
     broker.forwardInvokes();
     try {
-      // Provider
       const greet = defineAction({
         description: "Say hello to someone",
         input: z.object({ name: z.string() }),
@@ -26,30 +25,29 @@ describeDBus("examples", () => {
         appId: "org.example.Hello",
         actions: { greet },
       });
-      if (provider._tag === "err") throw provider.error;
-      await using _provider = provider.value;
-
-      // Client
-      const connected = await connectClient();
-      if (connected._tag === "err") throw connected.error;
-      await using client = connected.value;
+      const client = await connectClient();
       const result = await client.invoke("org.example.Hello", "greet", {
         name: "Ada",
       });
-      if (result._tag === "err") throw result.error;
-      expect(result.value).toEqual({
-        content: [{ type: "text", text: "Hello, Ada!" }],
-      });
+      if (result.success) console.log(result.data.content);
+      else console.error(result.error.message);
 
+      expect(result).toEqual({
+        success: true,
+        data: { content: [{ type: "text", text: "Hello, Ada!" }] },
+      });
       expect(
         await client.invoke("org.example.Hello", "greet", { name: "" }),
       ).toEqual({
-        _tag: "ok",
-        value: {
+        success: true,
+        data: {
           content: [{ type: "text", text: "Who should I greet?" }],
           isError: true,
         },
       });
+
+      await client.close();
+      await provider.close();
     } finally {
       await broker.stop();
     }
@@ -76,16 +74,12 @@ describeDBus("examples", () => {
         appId: "org.example.Calculator",
         actions: { add },
       });
-      if (provider._tag === "err") throw provider.error;
-      await using _provider = provider.value;
-      const connected = await connectClient();
-      if (connected._tag === "err") throw connected.error;
-      await using client = connected.value;
+      const client = await connectClient();
       expect(
         await client.invoke("org.example.Calculator", "add", { a: 1, b: 2 }),
       ).toEqual({
-        _tag: "ok",
-        value: {
+        success: true,
+        data: {
           content: [{ type: "text", text: '{"sum":3}' }],
           structuredContent: { sum: 3 },
         },
@@ -93,7 +87,9 @@ describeDBus("examples", () => {
       const invalid = await client.invoke("org.example.Calculator", "add", {
         a: "1",
       });
-      expect(invalid._tag === "ok" && invalid.value.isError).toBe(true);
+      expect(invalid.success && invalid.data.isError).toBe(true);
+      await client.close();
+      await provider.close();
     } finally {
       await broker.stop();
     }

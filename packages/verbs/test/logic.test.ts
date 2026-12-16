@@ -13,17 +13,16 @@ import {
   defineAction,
   Denied,
   desktopEntry,
-  err,
   fail,
   fromJsonSchema,
   InvalidAppId,
-  ok,
   RequestFailed,
   type ActionContext,
   type ObjectSchema,
 } from "../src/index.ts";
 import { checkArguments } from "../src/json.ts";
-import { unwrap, unwrapErr } from "./helpers.ts";
+import { err } from "../src/result.ts";
+import { thrown, unwrap } from "./helpers.ts";
 
 const schema = { type: "object" as const };
 const DIALECT = "https://json-schema.org/draft/2020-12/schema";
@@ -406,28 +405,26 @@ describe("desktopEntry", () => {
         implements: ["org.freedesktop.Application", "nz.blair.VerbsProvider1"],
       }),
     ).toEqual(
-      ok(
-        [
-          "[Desktop Entry]",
-          "Type=Application",
-          "Name=Mail\\nApp",
-          "Exec=mail %u",
-          "Icon=mail",
-          "Comment=Read\\\\write",
-          "NoDisplay=true",
-          "DBusActivatable=true",
-          "Implements=nz.blair.VerbsProvider1;org.freedesktop.Application;",
-          "",
-        ].join("\n"),
-      ),
+      [
+        "[Desktop Entry]",
+        "Type=Application",
+        "Name=Mail\\nApp",
+        "Exec=mail %u",
+        "Icon=mail",
+        "Comment=Read\\\\write",
+        "NoDisplay=true",
+        "DBusActivatable=true",
+        "Implements=nz.blair.VerbsProvider1;org.freedesktop.Application;",
+        "",
+      ].join("\n"),
     );
   });
 
   test("refuses app IDs that are not bus names", () => {
     for (const appId of ["firefox", "org.example.2048", ":1.4", "", "a..b"]) {
-      const error = unwrapErr(desktopEntry({ appId, name: "x", exec: "x" }));
+      const error = thrown(() => desktopEntry({ appId, name: "x", exec: "x" }));
       expect(error).toBeInstanceOf(InvalidAppId);
-      expect(error.appId).toBe(appId);
+      expect(error).toMatchObject({ appId });
     }
   });
 });

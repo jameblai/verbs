@@ -59,10 +59,10 @@ export interface ProviderOptions extends BusOptions {
   readonly onError?: (error: unknown, action?: string) => void;
 }
 
-/** Failures of {@link Provider.setActions}. */
+/** Errors {@link Provider.setActions} throws. */
 export type SetActionsError = InvalidActionNames | ActionListTooLarge;
 
-/** Failures of {@link createProvider}. */
+/** Errors {@link createProvider} throws. */
 export type CreateProviderError =
   | InvalidAppId
   | InvalidActionNames
@@ -81,8 +81,10 @@ export interface Provider extends AsyncDisposable {
    * tells the broker. On failure the old actions stay.
    *
    * @param actions - The new actions.
+   * @throws {InvalidActionNames} When an action name is not valid.
+   * @throws {ActionListTooLarge} When the action list is over its JSON size limit.
    */
-  setActions(actions: Actions): Promise<Result<void, SetActionsError>>;
+  setActions(actions: Actions): Promise<void>;
   /** Releases the app ID and disconnects. */
   close(): Promise<void>;
 }
@@ -115,24 +117,32 @@ function loadActions(
  * `nz.blair.VerbsProvider1` and then takes the app ID as a bus name, so the
  * broker sees the provider only once it can answer.
  *
+ * Close it with {@link Provider.close}, or declare it with `await using` to
+ * close it at the end of the scope.
+ *
  * @param options - The app ID, actions, bus address and error callback.
  * @returns The running provider.
+ * @throws {InvalidAppId} When the app ID is not a valid D-Bus bus name.
+ * @throws {InvalidActionNames} When an action name is not valid.
+ * @throws {ActionListTooLarge} When the action list is over its JSON size limit.
+ * @throws {NameTaken} When another connection owns the app ID.
+ * @throws {BusFailed} When the session bus cannot be reached.
  */
 export async function createProvider(
   options: ProviderOptions,
-): Promise<Result<Provider, CreateProviderError>> {
+): Promise<Provider> {
   const { onError } = options;
   const parsedAppId = parseAppId(options.appId);
-  if (parsedAppId._tag === "err") return parsedAppId;
-  const appId = parsedAppId.value;
+  if (!parsedAppId.success) throw parsedAppId.error;
+  const appId = parsedAppId.data;
   const objectPath = appIdToObjectPath(appId);
   const loaded = loadActions(options.actions);
-  if (loaded._tag === "err") return loaded;
-  let current = loaded.value;
+  if (!loaded.success) throw loaded.error;
+  let current = loaded.data;
 
   const opened = await openBus(options);
-  if (opened._tag === "err") return opened;
-  const bus = opened.value;
+  if (!opened.success) throw opened.error;
+  const bus = opened.data;
   let lifetime = new AbortController();
   let closed = false;
   let busLost = false;
@@ -295,9 +305,9 @@ export async function createProvider(
   });
   bus.addMethodHandler(handler);
   const watching = await broker.start();
-  if (watching._tag === "err") {
+  if (!watching.success) {
     await close();
-    return watching;
+    throw watching.error;
   }
   const requested = await callBusDaemonFor(
     bus,
@@ -306,21 +316,18 @@ export async function createProvider(
     [appId, NAME_FLAG_DO_NOT_QUEUE],
     "u",
   );
-  if (
-    requested._tag === "err" ||
-    requested.value[0] !== REQUEST_NAME_PRIMARY_OWNER
-  ) {
+  if (!requested.success || requested.data[0] !== REQUEST_NAME_PRIMARY_OWNER) {
     await close();
-    return requested._tag === "err" ? requested : err(new NameTaken(appId));
+    throw requested.success ? new NameTaken(appId) : requested.error;
   }
 
-  return ok({
+  return {
     appId,
     objectPath,
     async setActions(actions) {
       const next = loadActions(actions);
-      if (next._tag === "err") return next;
-      current = next.value;
+      if (!next.success) throw next.error;
+      current = next.data;
       if (!closed && !busLost && broker.owner !== "")
         await callMethod(bus, {
           destination: broker.owner,
@@ -328,9 +335,8 @@ export async function createProvider(
           interface: BROKER_INTERFACE,
           member: "NotifyActionsChanged",
         });
-      return ok();
     },
     close,
     [Symbol.asyncDispose]: close,
-  });
+  };
 }

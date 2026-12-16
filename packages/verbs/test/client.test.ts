@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
   connectClient,
-  err,
-  ok,
   type CallToolResult,
   type Client,
   type InvokeError,
   type ListAppsError,
   type Result,
 } from "../src/index.ts";
+import { ok } from "../src/result.ts";
 import { BROKER_BUS_NAME } from "../src/constants.ts";
 import { Variant, type Bus, type DBusMessage } from "../src/dbus.ts";
 import {
   describeDBus,
   FakeBroker,
   newBus,
+  rejection,
   relayBus,
   releaseName,
   sendBrokerSignal,
@@ -40,7 +40,7 @@ describeDBus("client", () => {
   beforeEach(async () => {
     broker = await FakeBroker.start();
     rogue = await newBus();
-    client = unwrap(await connectClient({ name: "org.example.Cli" }));
+    client = await connectClient({ name: "org.example.Cli" });
   });
 
   afterEach(async () => {
@@ -344,10 +344,10 @@ describeDBus("client", () => {
     expect(broker.members()).not.toContain("Cancel");
   });
 
-  test("requestConnection resolves with the app ID; listActions and disconnect pass the app ID", async () => {
+  test("requestConnection resolves with the connected app ID; listActions and disconnect pass the app ID", async () => {
     finishWith("RequestConnection", 0, { app_id: s("org.example.Mail") });
     expect(await client.requestConnection("", { reason: "help" })).toEqual(
-      ok("org.example.Mail"),
+      ok({ appId: "org.example.Mail" }),
     );
     const rc = broker.calls.find((c) => c.member === "RequestConnection")!;
     expect(rc.body[1]).toBe("");
@@ -444,7 +444,7 @@ describeDBus("client", () => {
 
 describeDBus("client lifecycle", () => {
   test("connects without a broker, never calls SetName without a name, and reports the broker appearing", async () => {
-    await using client = unwrap(await connectClient());
+    await using client = await connectClient();
     expect(client.brokerOwner).toBe("");
     const changes: string[] = [];
     client.on("brokerChanged", (o) => changes.push(o));
@@ -469,7 +469,7 @@ describeDBus("client lifecycle", () => {
         broker.handlers["SetName"] = (msg, br) =>
           br.error(msg, dbusName, "bad name");
         expect(
-          unwrapErr(await connectClient({ name: "org.example.Bad" })),
+          await rejection(connectClient({ name: "org.example.Bad" })),
         ).toMatchObject({
           _tag: "NameRejected",
           appId: "org.example.Bad",
@@ -477,8 +477,8 @@ describeDBus("client lifecycle", () => {
           text: "bad name",
         });
       }
-      expect(await connectClient({ name: "firefox" })).toMatchObject(
-        err({ _tag: "InvalidAppId", appId: "firefox" }),
+      expect(await rejection(connectClient({ name: "firefox" }))).toMatchObject(
+        { _tag: "InvalidAppId", appId: "firefox" },
       );
     } finally {
       await broker.stop();
@@ -487,24 +487,21 @@ describeDBus("client lifecycle", () => {
 
   test("connectClient with a name fails with BrokerGone when no broker can be started", async () => {
     expect(
-      unwrapErr(await connectClient({ name: "org.example.Cli" })),
+      await rejection(connectClient({ name: "org.example.Cli" })),
     ).toMatchObject({ _tag: "BrokerGone", reason: "not-running" });
   });
 
   test("connectClient fails with BusFailed when the bus cannot be reached", async () => {
     expect(
-      unwrapErr(await connectClient({ busAddress: "unix:path=/nonexistent" }))
-        ._tag,
-    ).toBe("BusFailed");
+      await rejection(connectClient({ busAddress: "unix:path=/nonexistent" })),
+    ).toMatchObject({ _tag: "BusFailed" });
   });
 
   test("an error on the bus connection fails open requests", async () => {
     const broker = await FakeBroker.start();
     broker.handlers["Invoke"] = (msg, br) => br.reply(msg);
     const relay = await relayBus();
-    const client = unwrap(
-      await connectClient({ busAddress: relay.busAddress }),
-    );
+    const client = await connectClient({ busAddress: relay.busAddress });
     try {
       const p = client.invoke("a.b", "x");
       await until(() => broker.members().includes("Invoke"));
