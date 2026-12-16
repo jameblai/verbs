@@ -1,5 +1,3 @@
-#![allow(clippy::await_holding_lock)]
-
 mod common;
 
 use common::*;
@@ -53,7 +51,7 @@ fn shape(xml: &str, iface: &str) -> Shape {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn exported_interface_matches_spec() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Deny);
     env.start().await;
 

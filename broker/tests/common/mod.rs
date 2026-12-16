@@ -10,7 +10,7 @@ pub use env::*;
 pub use prompter::*;
 pub use provider::*;
 
-use std::sync::{Mutex, MutexGuard};
+use tokio::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use verbs_broker::prompt::Answer;
 
@@ -33,10 +33,10 @@ pub const MAIL_ACTIONS: &str = r#"[
   "junk"
 ]"#;
 
-static BUS_NAME_LOCK: Mutex<()> = Mutex::new(());
+static BUS_NAME_LOCK: Mutex<()> = Mutex::const_new(());
 
-pub fn bus_name_lock() -> MutexGuard<'static, ()> {
-    BUS_NAME_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+pub async fn bus_name_lock() -> MutexGuard<'static, ()> {
+    BUS_NAME_LOCK.lock().await
 }
 
 pub async fn wait_for<F, Fut>(what: &str, mut f: F)

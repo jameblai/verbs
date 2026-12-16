@@ -1,5 +1,3 @@
-#![allow(clippy::await_holding_lock)]
-
 mod common;
 
 use common::*;
@@ -14,7 +12,7 @@ const QUIET: Duration = Duration::from_millis(300);
 
 #[tokio::test(flavor = "multi_thread")]
 async fn request_id_of_an_open_request_is_rejected_for_both_kinds_of_request() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     c.invoke("same", MAIL, "slow", "{}").await.unwrap();
@@ -25,7 +23,7 @@ async fn request_id_of_an_open_request_is_rejected_for_both_kinds_of_request() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn request_id_can_be_reused_once_its_request_finished() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     for _ in 0..2 {
@@ -41,7 +39,7 @@ async fn request_id_can_be_reused_once_its_request_finished() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancelled_request_id_stays_in_use_until_its_finished_is_sent() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     let mut incoming = MessageStream::from(&c.conn);
@@ -71,7 +69,7 @@ async fn cancelled_request_id_stays_in_use_until_its_finished_is_sent() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn request_ids_belong_to_each_d_bus_connection() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -82,7 +80,7 @@ async fn request_ids_belong_to_each_d_bus_connection() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn finished_is_sent_after_the_method_reply() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (_env, _p) = mail_env(Answer::Allow).await;
     let mut c = Client::named(ASSISTANT).await;
     for n in 0..20 {
@@ -97,7 +95,7 @@ async fn finished_is_sent_after_the_method_reply() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn finished_goes_only_to_the_requesting_connection() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -110,7 +108,7 @@ async fn finished_goes_only_to_the_requesting_connection() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn finished_is_sent_once_per_request() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     c.invoke("r", MAIL, "slow", "{}").await.unwrap();
@@ -124,7 +122,7 @@ async fn finished_is_sent_once_per_request() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_ends_a_forwarded_call_and_discards_its_result() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     c.invoke("r", MAIL, "slow", "{}").await.unwrap();
@@ -138,7 +136,7 @@ async fn cancel_ends_a_forwarded_call_and_discards_its_result() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_closes_a_shown_call_prompt_and_drops_a_queued_call() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     env.prompter.hold();
@@ -158,7 +156,7 @@ async fn cancel_closes_a_shown_call_prompt_and_drops_a_queued_call() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_closes_a_connection_prompt() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     env.prompter.hold();
     let mut c = Client::named(ASSISTANT).await;
@@ -172,7 +170,7 @@ async fn cancel_closes_a_connection_prompt() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_of_an_unknown_request_does_nothing() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (_env, _p) = mail_env(Answer::Allow).await;
     let mut c = Client::named(ASSISTANT).await;
     c.cancel("unknown").await.unwrap();
@@ -181,7 +179,7 @@ async fn cancel_of_an_unknown_request_does_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_cannot_end_another_connections_request() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -200,7 +198,7 @@ async fn cancel_cannot_end_another_connections_request() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connection_changed_goes_to_every_connection_of_the_client_only() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = Client::named(ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -220,7 +218,7 @@ async fn connection_changed_goes_to_every_connection_of_the_client_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn actions_changed_goes_to_every_connection_of_connected_clients_only() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -235,7 +233,7 @@ async fn actions_changed_goes_to_every_connection_of_connected_clients_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn actions_changed_is_not_sent_when_nothing_visible_changed() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     p.set_actions(&format!(
@@ -249,7 +247,7 @@ async fn actions_changed_is_not_sent_when_nothing_visible_changed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn client_leaving_the_bus_closes_its_prompts_and_frees_its_turn() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -270,7 +268,7 @@ async fn client_leaving_the_bus_closes_its_prompts_and_frees_its_turn() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn client_leaving_the_bus_closes_its_connection_prompt_and_frees_the_slot() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let c = Client::named(ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -286,7 +284,7 @@ async fn client_leaving_the_bus_closes_its_connection_prompt_and_frees_the_slot(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn client_leaving_the_bus_lets_forwarded_calls_finish_unreported() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -301,7 +299,7 @@ async fn client_leaving_the_bus_lets_forwarded_calls_finish_unreported() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unknown_options_are_ignored() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     let unknown = || HashMap::from([("x-future", Value::from(7u32))]);

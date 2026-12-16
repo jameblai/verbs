@@ -124,7 +124,6 @@ struct State {
 }
 
 impl State {
-    /// A provider counts as running once its first action list has arrived (spec Section 4.3).
     fn running(&self, app_id: &str) -> Option<&RunningProvider> {
         self.providers.get(app_id).filter(|r| r.listed)
     }
@@ -285,12 +284,11 @@ impl Inner {
         let mut st = self.state.lock().unwrap();
         let Some(p) = st.peers.remove(unique) else { return };
         for r in p.requests.values() {
-            self.cancel_request(&mut st, r);
+            self.withdraw_request(&mut st, r);
         }
     }
 
-    /// Ends `r` unreported; a cancelled prompt counts as a denial for the cooldown.
-    fn cancel_request(&self, st: &mut State, r: &OpenRequest) {
+    fn withdraw_request(&self, st: &mut State, r: &OpenRequest) {
         r.cancel.cancel();
         if r.prompt_open.load(Ordering::SeqCst) {
             self.start_denial_cooldown_locked(st, &r.client);

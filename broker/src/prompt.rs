@@ -10,6 +10,7 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 const IGNORE_INPUT_AFTER_SHOWING_FOR: Duration = Duration::from_millis(500);
 const FALLBACK_COLUMNS: usize = 80;
+const KEEP_LAST_COLUMN_FREE: usize = 1;
 const NARROWEST_WRAP: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,8 +114,6 @@ fn display_columns(c: char) -> usize {
     if c.is_ascii() { 1 } else { 2 }
 }
 
-/// Breaks `text` into lines of at most `columns`, at spaces where it can.
-/// Every non-ASCII character counts as two columns, so no line is wider.
 fn wrap(text: &str, columns: usize) -> Vec<String> {
     let mut lines = vec![String::new()];
     let mut used = 0;
@@ -139,9 +138,8 @@ fn wrap(text: &str, columns: usize) -> Vec<String> {
     lines
 }
 
-/// Writes `line` wrapped to the terminal's `columns`, leaving the last column free.
 fn wrapped(out: &mut String, first: &str, rest: &str, line: &str, columns: usize) {
-    let width = columns.saturating_sub(first.len().max(rest.len()) + 1).max(NARROWEST_WRAP);
+    let width = columns.saturating_sub(first.len().max(rest.len()) + KEEP_LAST_COLUMN_FREE).max(NARROWEST_WRAP);
     for (i, part) in wrap(line, width).iter().enumerate() {
         out.push_str(if i == 0 { first } else { rest });
         out.push_str(part);

@@ -1,5 +1,3 @@
-#![allow(clippy::await_holding_lock)]
-
 mod common;
 
 use common::*;
@@ -11,7 +9,7 @@ const MIB: usize = 1024 * 1024;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn arguments_may_be_1_mib_and_no_more() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     let at_limit = padded_to(MIB, r#"{"s":""#, r#""}"#);
@@ -24,7 +22,7 @@ async fn arguments_may_be_1_mib_and_no_more() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn reason_may_be_256_characters_and_no_more() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     let reason = |n: usize| HashMap::from([("reason", Value::from("é".repeat(n)))]);
@@ -43,7 +41,7 @@ async fn reason_may_be_256_characters_and_no_more() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn eight_calls_may_wait_for_a_prompt_per_client() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -68,7 +66,7 @@ async fn eight_calls_may_wait_for_a_prompt_per_client() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sixty_four_requests_may_be_open_per_client() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     let same_client = Client::named(ASSISTANT).await;
@@ -85,7 +83,7 @@ async fn sixty_four_requests_may_be_open_per_client() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connection_request_counts_toward_the_open_request_limit() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     for n in 0..64 {
@@ -96,7 +94,7 @@ async fn connection_request_counts_toward_the_open_request_limit() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn one_connection_request_may_be_open_per_client() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = Client::named(ASSISTANT).await;
     let mut same_client = Client::named(ASSISTANT).await;
@@ -114,7 +112,7 @@ async fn one_connection_request_may_be_open_per_client() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn result_may_be_1_mib_and_no_more() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     let at_limit = padded_to(MIB, r#"{"content":[],"pad":""#, r#""}"#);
@@ -130,7 +128,7 @@ async fn result_may_be_1_mib_and_no_more() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn action_list_may_be_4_mib_and_counts_as_empty_beyond() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.add_desktop_file(MAIL, "Mail", true);
     env.seed_connection_before_start(ASSISTANT, MAIL, &[("a", "none")]);

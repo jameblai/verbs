@@ -273,7 +273,7 @@ impl VerbsInterface {
             };
             let serial = (!r.cancel.is_cancelled()).then_some(r.serial);
             if serial.is_some() {
-                i.cancel_request(&mut st, &r);
+                i.withdraw_request(&mut st, &r);
             }
             st.peers.get_mut(&sender).unwrap().requests.insert(request_id.clone(), r);
             serial

@@ -1,5 +1,3 @@
-#![allow(clippy::await_holding_lock)]
-
 mod common;
 
 use common::*;
@@ -16,7 +14,7 @@ async fn started() -> Env {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn caller_without_app_id_is_denied_every_method() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = started().await;
     let c = Client::new().await;
     let results = [
@@ -34,14 +32,14 @@ async fn caller_without_app_id_is_denied_every_method() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn caller_without_app_id_may_call_notify_actions_changed() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = started().await;
     Client::new().await.call("NotifyActionsChanged", &()).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn standard_interfaces_work_before_set_name_and_do_not_block_it() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = started().await;
     let c = Client::new().await;
     let std_call = |iface: &'static str, method: &'static str| c.conn.call_method(Some(BROKER), PATH, Some(iface), method, &());
@@ -58,7 +56,7 @@ async fn standard_interfaces_work_before_set_name_and_do_not_block_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn set_name_after_another_method_is_denied() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = started().await;
     let after_list_apps = Client::new().await;
     let _ = after_list_apps.list_apps().await;
@@ -71,7 +69,7 @@ async fn set_name_after_another_method_is_denied() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn set_name_twice_is_denied() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = started().await;
     let c = Client::named(ASSISTANT).await;
     assert_eq!(err_name(&c.set_name("org.example.Other").await.unwrap_err()), ACCESS_DENIED);
@@ -79,7 +77,7 @@ async fn set_name_twice_is_denied() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn set_name_rejects_names_that_are_not_bus_names() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = started().await;
     let too_long = format!("org.{}", "a".repeat(252));
     for bad in ["", "not a name", "org", ":1.5", "org..x", "org.1x", too_long.as_str()] {
@@ -90,7 +88,7 @@ async fn set_name_rejects_names_that_are_not_bus_names() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn set_name_rejects_the_app_id_of_an_installed_flatpak() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = started().await;
     let c = Client::new().await;
     assert_eq!(err_name(&c.set_name("org.example.Flat").await.unwrap_err()), INVALID_ARGS);
@@ -98,7 +96,7 @@ async fn set_name_rejects_the_app_id_of_an_installed_flatpak() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn set_name_applies_to_its_own_connection_only() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = started().await;
     let named = Client::named(ASSISTANT).await;
     named.list_apps().await.unwrap();
@@ -108,7 +106,7 @@ async fn set_name_applies_to_its_own_connection_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn prompts_name_apps_by_desktop_file_name_or_else_app_id() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.add_desktop_file(MAIL, "Mail", true);
     env.add_desktop_file(ASSISTANT, "Assistant", false);

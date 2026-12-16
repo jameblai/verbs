@@ -1,5 +1,3 @@
-#![allow(clippy::await_holding_lock)]
-
 mod common;
 
 use common::*;
@@ -18,7 +16,7 @@ async fn mail_installed_and_connected_to_assistant() -> Env {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn list_apps_lists_installed_providers_only() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.add_desktop_file(MAIL, "Mail", true);
     env.add_desktop_file("org.example.NotProvider", "Plain", false);
@@ -36,7 +34,7 @@ async fn list_apps_lists_installed_providers_only() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unsandboxed_owner_of_an_installed_flatpak_name_is_ignored() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.add_installed_flatpak("org.example.Flat");
     env.add_desktop_file("org.example.Flat", "Flat", true);
@@ -49,7 +47,7 @@ async fn unsandboxed_owner_of_an_installed_flatpak_name_is_ignored() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn providers_are_found_when_desktop_files_appear() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.start().await;
     let _p = start_provider("org.example.Late", "[]").await;
@@ -59,7 +57,7 @@ async fn providers_are_found_when_desktop_files_appear() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn providers_are_dropped_when_desktop_files_disappear() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = Client::named(ASSISTANT).await;
     env.remove_desktop_file(MAIL);
@@ -70,7 +68,7 @@ async fn providers_are_dropped_when_desktop_files_disappear() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn provider_is_not_running_until_its_first_list_actions_replies() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider_holding_list_actions(MAIL, SEARCH_ONLY).await;
     wait_for("ListActions called", || async { p.list_actions_calls() == 1 }).await;
@@ -98,7 +96,7 @@ async fn provider_is_not_running_until_its_first_list_actions_replies() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waits out the 25-second ListActions timeout"]
 async fn provider_that_never_lists_runs_with_no_actions_after_25_seconds() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider_holding_list_actions(MAIL, SEARCH_ONLY).await;
     let c = Client::named(ASSISTANT).await;
@@ -115,7 +113,7 @@ async fn provider_that_never_lists_runs_with_no_actions_after_25_seconds() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn malformed_action_lists_count_as_no_actions() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider(MAIL, SEARCH_ONLY).await;
     let c = Client::named(ASSISTANT).await;
@@ -130,7 +128,7 @@ async fn malformed_action_lists_count_as_no_actions() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn list_actions_error_counts_as_running_with_no_actions() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider_holding_list_actions(MAIL, SEARCH_ONLY).await;
     p.state.list_actions_fails.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -141,7 +139,7 @@ async fn list_actions_error_counts_as_running_with_no_actions() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_actions_changed_refetches_the_list() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider(MAIL, "[]").await;
     let mut c = Client::named(ASSISTANT).await;
@@ -154,7 +152,7 @@ async fn notify_actions_changed_refetches_the_list() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_actions_changed_during_a_list_actions_call_fetches_once_more_after_it() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider_holding_list_actions(MAIL, SEARCH_ONLY).await;
     wait_for("ListActions called", || async { p.list_actions_calls() == 1 }).await;
@@ -172,7 +170,7 @@ async fn notify_actions_changed_during_a_list_actions_call_fetches_once_more_aft
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_actions_changed_from_anyone_but_the_provider_is_ignored() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = mail_installed_and_connected_to_assistant().await;
     let p = start_provider(MAIL, SEARCH_ONLY).await;
     wait_until_running(MAIL, true).await;
@@ -187,7 +185,7 @@ async fn notify_actions_changed_from_anyone_but_the_provider_is_ignored() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn calls_go_to_the_owners_unique_name() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     c.invoke("i", MAIL, "search", "{}").await.unwrap();
@@ -199,7 +197,7 @@ async fn calls_go_to_the_owners_unique_name() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn new_owner_of_a_provider_name_takes_over_and_ends_calls_to_the_old_one() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, old) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     c.invoke("in-flight", MAIL, "slow", "{}").await.unwrap();
@@ -218,7 +216,7 @@ async fn new_owner_of_a_provider_name_takes_over_and_ends_calls_to_the_old_one()
 
 #[tokio::test(flavor = "multi_thread")]
 async fn provider_leaving_the_bus_ends_forwarded_calls_with_failed() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     c.invoke("in-flight", MAIL, "slow", "{}").await.unwrap();

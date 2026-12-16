@@ -99,8 +99,6 @@ impl Inner {
         self.spawn_fetch_actions(name);
     }
 
-    /// Starts a `ListActions` call unless one is in flight, in which case
-    /// exactly one more follows it.
     pub(super) fn spawn_fetch_actions(self: &Arc<Self>, name: &str) {
         let (unique, owner_gone) = {
             let mut st = self.state.lock().unwrap();

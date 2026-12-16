@@ -178,7 +178,6 @@ impl Inner {
         }
     }
 
-    /// Whether the call may still go ahead with the definition the prompt showed (spec Section 8.3).
     fn still_as_shown(&self, c: &InvokeCall, unique: &str, shown: &Action) -> bool {
         let st = self.state.lock().unwrap();
         let (Some(conn), Some(r)) = (st.store.get(&c.key, &c.app_id), st.running(&c.app_id)) else { return false };
@@ -222,7 +221,7 @@ impl Inner {
                     c.prompt_open.store(true, Ordering::SeqCst);
                     let a = self.cfg.prompter.call(self.call_prompt(&c, &action)).await;
                     if a == Answer::Deny {
-                        self.call_denied(&c.key);
+                        self.record_call_denial(&c.key);
                     }
                     a
                 } => a,
@@ -267,8 +266,7 @@ impl Inner {
         self.state.lock().unwrap().prompts_by_client.get(key).map_or(0, |p| p.call_denials)
     }
 
-    /// Starts the cooldown and ends every call of the client still queued for a prompt.
-    fn call_denied(&self, key: &ClientKey) {
+    fn record_call_denial(&self, key: &ClientKey) {
         let mut st = self.state.lock().unwrap();
         self.start_denial_cooldown_locked(&mut st, key);
         st.prompts_by_client.entry(key.clone()).or_default().call_denials += 1;

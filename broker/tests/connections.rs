@@ -1,5 +1,3 @@
-#![allow(clippy::await_holding_lock)]
-
 mod common;
 
 use common::*;
@@ -20,7 +18,7 @@ async fn seeded(actions: &[(&str, &str)]) -> Env {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connecting_asks_the_user_and_reports_the_app_id() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = Client::named(ASSISTANT).await;
     c.request_connection("c", MAIL, Some("To help.")).await.unwrap();
@@ -37,7 +35,7 @@ async fn connecting_asks_the_user_and_reports_the_app_id() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn list_actions_returns_valid_approved_definitions_unchanged() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let c = connected_client(&env, ASSISTANT).await;
     let list = c.list_actions(MAIL).await.unwrap();
@@ -47,7 +45,7 @@ async fn list_actions_returns_valid_approved_definitions_unchanged() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn list_actions_needs_a_connection() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (_env, _p) = mail_env(Answer::Allow).await;
     let c = Client::named(ASSISTANT).await;
     assert_eq!(err_name(&c.list_actions(MAIL).await.unwrap_err()), ACCESS_DENIED);
@@ -55,7 +53,7 @@ async fn list_actions_needs_a_connection() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connecting_again_with_nothing_pending_shows_no_prompt() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     c.request_connection("again", MAIL, None).await.unwrap();
@@ -65,7 +63,7 @@ async fn connecting_again_with_nothing_pending_shows_no_prompt() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connected_client_connects_without_prompt_while_provider_is_not_running() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let env = seeded(&[("search", "none")]).await;
     let mut c = Client::named(ASSISTANT).await;
     c.request_connection("c", MAIL, None).await.unwrap();
@@ -76,7 +74,7 @@ async fn connected_client_connects_without_prompt_while_provider_is_not_running(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connecting_to_an_app_that_is_not_an_installed_provider_fails() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.add_desktop_file("org.example.NotProvider", "Plain", false);
     env.start().await;
@@ -91,7 +89,7 @@ async fn connecting_to_an_app_that_is_not_an_installed_provider_fails() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn connecting_to_a_provider_that_is_not_running_ends_with_not_running() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.add_desktop_file(MAIL, "Mail", true);
     env.start().await;
@@ -102,7 +100,7 @@ async fn connecting_to_a_provider_that_is_not_running_ends_with_not_running() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn denied_connection_is_not_stored() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Deny).await;
     let mut c = Client::named(ASSISTANT).await;
     for id in ["first", "second"] {
@@ -115,7 +113,7 @@ async fn denied_connection_is_not_stored() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unavailable_connection_prompt_ends_with_prompt_unavailable() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (_env, _p) = mail_env(Answer::Unavailable).await;
     let mut c = Client::named(ASSISTANT).await;
     c.request_connection("c", MAIL, None).await.unwrap();
@@ -124,7 +122,7 @@ async fn unavailable_connection_prompt_ends_with_prompt_unavailable() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn chooser_offers_running_providers_and_reports_the_pick() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.add_desktop_file(MAIL, "Mail", true);
     env.add_desktop_file("org.example.Stopped", "Stopped", true);
@@ -144,7 +142,7 @@ async fn chooser_offers_running_providers_and_reports_the_pick() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn cancelled_chooser_ends_as_denied() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (_env, _p) = mail_env(Answer::Deny).await;
     let mut c = Client::named(ASSISTANT).await;
     c.request_connection("c", "", None).await.unwrap();
@@ -153,7 +151,7 @@ async fn cancelled_chooser_ends_as_denied() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unavailable_chooser_ends_with_prompt_unavailable() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (_env, _p) = mail_env(Answer::Unavailable).await;
     let mut c = Client::named(ASSISTANT).await;
     c.request_connection("c", "", None).await.unwrap();
@@ -162,7 +160,7 @@ async fn unavailable_chooser_ends_with_prompt_unavailable() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn provider_quitting_during_the_connection_prompt_fails_the_request() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     env.prompter.hold();
     let mut c = Client::named(ASSISTANT).await;
@@ -176,7 +174,7 @@ async fn provider_quitting_during_the_connection_prompt_fails_the_request() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn new_and_less_strict_actions_wait_for_approval() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = seeded(&[("search", "none"), ("send", "always")]).await;
     let mut c = Client::named(ASSISTANT).await;
     let _p = start_provider(MAIL, CHANGED_LEVELS).await;
@@ -190,7 +188,7 @@ async fn new_and_less_strict_actions_wait_for_approval() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn stricter_levels_take_effect_immediately() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let env = seeded(&[("search", "none")]).await;
     let mut c = Client::named(ASSISTANT).await;
     let p = start_provider(MAIL, CHANGED_LEVELS).await;
@@ -203,7 +201,7 @@ async fn stricter_levels_take_effect_immediately() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn approvals_outlive_actions_that_disappear_and_return() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = seeded(&[("search", "none"), ("gone", "prompt")]).await;
     let mut c = Client::named(ASSISTANT).await;
     let p = start_provider(MAIL, r#"[{"name":"search","inputSchema":{"type":"object"},"confirmation":"none"}]"#).await;
@@ -220,7 +218,7 @@ async fn approvals_outlive_actions_that_disappear_and_return() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn reconnecting_prompts_only_for_pending_actions_and_stores_them() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let env = seeded(&[("search", "none"), ("send", "always")]).await;
     let mut c = Client::named(ASSISTANT).await;
     let _p = start_provider(MAIL, CHANGED_LEVELS).await;
@@ -237,7 +235,7 @@ async fn reconnecting_prompts_only_for_pending_actions_and_stores_them() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn actions_added_during_a_connection_prompt_stay_pending() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     env.prompter.hold();
     let mut c = Client::named(ASSISTANT).await;
@@ -256,7 +254,7 @@ async fn actions_added_during_a_connection_prompt_stay_pending() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn pending_is_false_while_the_provider_is_not_running() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let _env = seeded(&[("search", "none")]).await;
     let d = Client::named(ASSISTANT).await.app(MAIL).await;
     assert_eq!(["connected", "running", "pending"].map(|k| dict_bool(&d, k)), [Some(true), Some(false), Some(false)]);
@@ -264,7 +262,7 @@ async fn pending_is_false_while_the_provider_is_not_running() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn disconnect_removes_the_connection_and_signals_it() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (env, _p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
     c.disconnect(MAIL).await.unwrap();
@@ -277,7 +275,7 @@ async fn disconnect_removes_the_connection_and_signals_it() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn disconnect_without_a_connection_does_nothing() {
-    let _bus = bus_name_lock();
+    let _bus = bus_name_lock().await;
     let (_env, _p) = mail_env(Answer::Allow).await;
     let mut c = Client::named(ASSISTANT).await;
     c.disconnect(MAIL).await.unwrap();
