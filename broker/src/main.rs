@@ -1,26 +1,27 @@
+use clap::Parser;
 use std::path::PathBuf;
 use std::time::Duration;
 use verbs_broker::desktop::Paths;
-use verbs_broker::prompt::prompter_from_flag;
+use verbs_broker::prompt::{PrompterFlag, prompter_from_flag};
 use verbs_broker::{Broker, Config};
 
-const USAGE: &str = "\
-Usage: verbs-broker [--prompter gui|tty|fixed:allow|fixed:deny] [--state-dir DIR]
-                    [--helper-dir DIR]
-
-  --prompter NAME   How the broker asks the user (default: gui).
-                    gui          shows prompt windows with verbs-prompter
-                    tty          asks on the broker's controlling terminal
-                    fixed:allow  allows every prompt
-                    fixed:deny   denies every prompt
-                    tty and fixed:* are for development and tests only;
-                    they do not meet the spec's requirements for prompts.
-  --state-dir DIR   Where connections are stored
-                    (default: $XDG_STATE_HOME/verbs, or ~/.local/state/verbs)
-  --helper-dir DIR  Where verbs-prompter and verbs-settings are
-                    (default: the directory of verbs-broker if they are
-                    there, otherwise ../libexec/verbs from it)
-";
+#[derive(Parser)]
+struct Args {
+    /// How the broker asks the user
+    ///
+    /// tty and fixed:* are for development and tests only; they do not meet
+    /// the spec's requirements for prompts.
+    #[arg(long, value_enum, value_name = "NAME", default_value = "gui")]
+    prompter: PrompterFlag,
+    /// Where connections are stored
+    /// [default: $XDG_STATE_HOME/verbs, or ~/.local/state/verbs]
+    #[arg(long, value_name = "DIR")]
+    state_dir: Option<PathBuf>,
+    /// Where verbs-prompter and verbs-settings are [default: the directory of
+    /// verbs-broker if they are there, otherwise ../libexec/verbs from it]
+    #[arg(long, value_name = "DIR")]
+    helper_dir: Option<PathBuf>,
+}
 
 fn default_state_dir() -> PathBuf {
     let state_home = std::env::var_os("XDG_STATE_HOME")
@@ -48,39 +49,12 @@ fn default_helper_dir() -> PathBuf {
 
 #[tokio::main]
 async fn main() {
-    let mut prompter_name = "gui".to_string();
-    let mut state_dir = None;
-    let mut helper_dir = None;
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
-        let (flag, inline) = match a.split_once('=') {
-            Some((f, v)) => (f.to_string(), Some(v.to_string())),
-            None => (a.clone(), None),
-        };
-        let mut value = || {
-            inline
-                .clone()
-                .or_else(|| args.next())
-                .unwrap_or_else(|| fail(&format!("{flag} needs a value")))
-        };
-        match flag.as_str() {
-            "--prompter" => prompter_name = value(),
-            "--state-dir" => state_dir = Some(PathBuf::from(value())),
-            "--helper-dir" => helper_dir = Some(PathBuf::from(value())),
-            "-h" | "--help" => {
-                print!("{USAGE}");
-                return;
-            }
-            _ => fail(&format!("unknown argument {a}")),
-        }
-    }
-    let helper_dir = helper_dir.unwrap_or_else(default_helper_dir);
-    let Some(prompter) = prompter_from_flag(&prompter_name, &helper_dir) else {
-        fail(&format!("unknown prompter {prompter_name}"))
-    };
+    let args = Args::parse();
+    let helper_dir = args.helper_dir.unwrap_or_else(default_helper_dir);
+    let prompter = prompter_from_flag(args.prompter, &helper_dir);
     let cfg = Config {
         paths: Paths::from_env(),
-        state_dir: state_dir.unwrap_or_else(default_state_dir),
+        state_dir: args.state_dir.unwrap_or_else(default_state_dir),
         prompter,
         deny_cooldown: Duration::from_secs(5),
         desktop_rescan_interval: Duration::from_secs(2),
@@ -102,6 +76,6 @@ async fn main() {
 }
 
 fn fail(msg: &str) -> ! {
-    eprintln!("verbs-broker: {msg}\n{USAGE}");
+    eprintln!("verbs-broker: {msg}");
     std::process::exit(2);
 }

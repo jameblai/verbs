@@ -1,3 +1,4 @@
+use freedesktop_desktop_entry::GenericEntry;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -72,32 +73,19 @@ fn extra_installations(dir: &Path) -> Vec<PathBuf> {
         .filter(|p| p.extension().is_some_and(|e| e == "conf"))
         .collect();
     files.sort();
-    let texts = files.iter().filter_map(|f| std::fs::read_to_string(f).ok());
-    texts
-        .flat_map(|text| {
-            keyfile_entries(&text)
+    files
+        .iter()
+        .filter_map(|f| GenericEntry::from_path(f).ok())
+        .flat_map(|conf| {
+            conf.groups
+                .0
                 .into_iter()
-                .filter(|&(group, key, _)| group.starts_with("[Installation ") && key == "Path")
-                .map(|(_, _, path)| PathBuf::from(path))
+                .filter(|(group, _)| group.starts_with("Installation "))
+                .filter_map(|(_, group)| group.entry("Path").map(PathBuf::from))
                 .filter(|p| p.is_absolute())
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-pub(crate) fn keyfile_entries(text: &str) -> Vec<(&str, &str, &str)> {
-    let mut group = "";
-    let mut out = Vec::new();
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            group = line;
-        } else if !line.starts_with('#')
-            && let Some((k, v)) = line.split_once('=')
-        {
-            out.push((group, k.trim(), v.trim()));
-        }
-    }
-    out
 }
 
 pub fn is_valid_bus_name(name: &str) -> bool {
@@ -245,83 +233,38 @@ fn collect_desktop_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf
     }
 }
 
-fn locale_keys() -> Vec<String> {
-    let raw = ["LC_ALL", "LC_MESSAGES", "LANG"]
+fn current_locale() -> Vec<String> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
-        .unwrap_or_default();
-    let base = raw
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .split('@')
-        .next()
-        .unwrap_or("");
-    let mut keys = Vec::new();
-    if !base.is_empty() && base != "C" && base != "POSIX" {
-        keys.push(base.to_string());
-        if let Some((lang, _)) = base.split_once('_') {
-            keys.push(lang.to_string());
-        }
-    }
-    keys
+        .and_then(|raw| raw.split(['.', '@']).next().map(String::from))
+        .into_iter()
+        .collect()
 }
 
 fn parse_desktop_entry(id: &str, text: &str) -> Option<DesktopEntry> {
-    let mut kv: HashMap<String, String> = HashMap::new();
-    for (_, k, v) in keyfile_entries(text)
-        .into_iter()
-        .filter(|&(group, _, _)| group == "[Desktop Entry]")
-    {
-        kv.entry(k.to_string()).or_insert_with(|| unescape_value(v));
-    }
-    if kv.is_empty() || kv.get("Hidden").is_some_and(|v| v == "true") {
+    let entry = freedesktop_desktop_entry::DesktopEntry::from_str(
+        format!("{id}.desktop"),
+        text,
+        None::<&[&str]>,
+    )
+    .ok()?;
+    if entry.groups.desktop_entry().is_none_or(|g| g.0.is_empty()) || entry.hidden() {
         return None;
     }
-    let name = locale_keys()
-        .iter()
-        .find_map(|l| kv.get(&format!("Name[{l}]")).cloned())
-        .or_else(|| kv.get("Name").cloned());
-    let implements = kv
-        .get("Implements")
-        .map(|v| {
-            v.split(';')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(String::from)
-                .collect()
-        })
-        .unwrap_or_default();
     Some(DesktopEntry {
         id: id.to_string(),
-        name,
-        icon: kv.get("Icon").cloned().filter(|s| !s.is_empty()),
-        implements,
+        name: entry.name(&current_locale()).map(String::from),
+        icon: entry.icon().filter(|s| !s.is_empty()).map(String::from),
+        implements: entry
+            .implements()
+            .unwrap_or_default()
+            .into_iter()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect(),
     })
-}
-
-fn unescape_value(v: &str) -> String {
-    let mut out = String::new();
-    let mut chars = v.chars();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            match chars.next() {
-                Some('s') => out.push(' '),
-                Some('n') => out.push('\n'),
-                Some('t') => out.push('\t'),
-                Some('r') => out.push('\r'),
-                Some('\\') => out.push('\\'),
-                Some(o) => {
-                    out.push('\\');
-                    out.push(o);
-                }
-                None => out.push('\\'),
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 #[cfg(test)]

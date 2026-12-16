@@ -1,9 +1,11 @@
 //! Caller identity, following xdg-desktop-portal's
 //! `xdp_app_info_new`: Flatpak, then Snap, then Linyaps, then the host.
 
-use crate::desktop::{DesktopIndex, Paths, keyfile_entries};
+use crate::desktop::{DesktopIndex, Paths};
 use crate::unit;
+use freedesktop_desktop_entry::GenericEntry;
 use std::io::{self, ErrorKind};
+use std::os::fd::{AsRawFd, BorrowedFd};
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +46,7 @@ pub fn identify_pid(paths: &Paths, index: &DesktopIndex, pid: u32) -> Identity {
 
 fn try_identify(paths: &Paths, index: &DesktopIndex, proc_dir: &Path) -> io::Result<Identity> {
     if let Some(info) = read_in_root(proc_dir, ".flatpak-info")? {
-        let app_id = keyfile_get(&info, "[Application]", "name").unwrap_or_default();
+        let app_id = keyfile_get(&info, "Application", "name").unwrap_or_default();
         return Ok(Identity {
             kind: Kind::Flatpak,
             app_id,
@@ -63,7 +65,7 @@ fn try_identify(paths: &Paths, index: &DesktopIndex, proc_dir: &Path) -> io::Res
     })
 }
 
-pub fn identify_pidfd(paths: &Paths, index: &DesktopIndex, fd: i32) -> Identity {
+pub fn identify_pidfd(paths: &Paths, index: &DesktopIndex, fd: BorrowedFd<'_>) -> Identity {
     let Some(pid) = pid_from_pidfd(fd) else {
         return Identity::unknown();
     };
@@ -90,13 +92,8 @@ pub fn host_app_id(paths: &Paths, index: &DesktopIndex, cgroup: &str) -> String 
 
 #[cfg(target_os = "linux")]
 fn is_fuse(path: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    const FUSE_SUPER_MAGIC: i64 = 0x65735546;
-    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
-    let mut buf: libc::statfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statfs(c.as_ptr(), &mut buf) }) == 0 && buf.f_type as i64 == FUSE_SUPER_MAGIC
+    const FUSE_SUPER_MAGIC: rustix::fs::FsWord = 0x65735546;
+    rustix::fs::statfs(path).is_ok_and(|s| s.f_type == FUSE_SUPER_MAGIC)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -133,14 +130,12 @@ pub fn is_snap_cgroup(cgroup: &str) -> bool {
 }
 
 fn keyfile_get(text: &str, group: &str, key: &str) -> Option<String> {
-    keyfile_entries(text)
-        .into_iter()
-        .find(|&(g, k, _)| g == group && k == key)
-        .map(|(_, _, v)| v.to_string())
+    let entry = GenericEntry::from_str("", text).ok()?;
+    entry.group(group)?.entry(key).map(String::from)
 }
 
-fn pid_from_pidfd(fd: i32) -> Option<u32> {
-    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).ok()?;
+fn pid_from_pidfd(fd: BorrowedFd<'_>) -> Option<u32> {
+    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", fd.as_raw_fd())).ok()?;
     let pid: i64 = info
         .lines()
         .find_map(|l| l.strip_prefix("Pid:"))?
@@ -151,30 +146,26 @@ fn pid_from_pidfd(fd: i32) -> Option<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn pidfd_alive(fd: i32) -> bool {
-    unsafe {
-        libc::syscall(
-            libc::SYS_pidfd_send_signal,
-            fd,
-            0,
-            std::ptr::null::<libc::siginfo_t>(),
-            0,
-        ) == 0
-    }
+fn pidfd_alive(fd: BorrowedFd<'_>) -> bool {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(&fd, PollFlags::IN)];
+    poll(&mut fds, Some(&Timespec::default())) == Ok(0)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn pidfd_alive(_: i32) -> bool {
+fn pidfd_alive(_: BorrowedFd<'_>) -> bool {
     false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::fd::AsFd;
 
     #[cfg(target_os = "linux")]
-    fn pidfd_open(pid: u32) -> i32 {
-        (unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) }) as i32
+    fn pidfd_open(pid: u32) -> std::os::fd::OwnedFd {
+        use rustix::process::{Pid, PidfdFlags, pidfd_open};
+        pidfd_open(Pid::from_raw(pid as i32).unwrap(), PidfdFlags::empty()).unwrap()
     }
 
     #[cfg(target_os = "linux")]
@@ -188,12 +179,13 @@ mod tests {
         };
         let index = DesktopIndex::default();
         let me = pidfd_open(std::process::id());
-        assert_eq!(identify_pidfd(&paths, &index, me).kind, Kind::Host);
+        assert_eq!(identify_pidfd(&paths, &index, me.as_fd()).kind, Kind::Host);
         let mut child = std::process::Command::new("true").spawn().unwrap();
         let fd = pidfd_open(child.id());
         child.wait().unwrap();
-        assert_eq!(identify_pidfd(&paths, &index, fd), Identity::unknown());
-        unsafe { libc::close(me) };
-        unsafe { libc::close(fd) };
+        assert_eq!(
+            identify_pidfd(&paths, &index, fd.as_fd()),
+            Identity::unknown()
+        );
     }
 }

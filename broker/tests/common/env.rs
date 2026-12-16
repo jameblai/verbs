@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use verbs_broker::desktop::Paths;
-use verbs_broker::prompt::{Answer, Prompter, prompter_from_flag};
+use verbs_broker::prompt::{Answer, Prompter, PrompterFlag, prompter_from_flag};
 use verbs_broker::{Broker, Config};
 use zbus::Connection;
 
@@ -138,7 +138,7 @@ impl Env {
 
     pub async fn start(&mut self) {
         let prompter: Arc<dyn Prompter> = if self.gui {
-            prompter_from_flag("gui", &self.bin_dir()).unwrap()
+            prompter_from_flag(PrompterFlag::Gui, &self.bin_dir())
         } else {
             self.prompter.clone()
         };

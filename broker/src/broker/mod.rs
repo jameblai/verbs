@@ -307,8 +307,8 @@ impl Inner {
         };
         let index = self.state.lock().unwrap().index.clone();
         if let Some(fd) = creds.process_fd() {
-            use std::os::fd::AsRawFd;
-            return identity::identify_pidfd(&self.cfg.paths, &index, fd.as_raw_fd());
+            use std::os::fd::AsFd;
+            return identity::identify_pidfd(&self.cfg.paths, &index, fd.as_fd());
         }
         match creds.process_id() {
             Some(pid) => identity::identify_pid(&self.cfg.paths, &index, pid),

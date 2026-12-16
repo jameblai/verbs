@@ -69,19 +69,33 @@ impl Prompter for FixedPrompter {
     }
 }
 
+/// The values of `--prompter`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum PrompterFlag {
+    /// Shows prompt windows with verbs-prompter
+    Gui,
+    /// Asks on the broker's controlling terminal
+    Tty,
+    /// Allows every prompt
+    #[value(name = "fixed:allow")]
+    FixedAllow,
+    /// Denies every prompt
+    #[value(name = "fixed:deny")]
+    FixedDeny,
+}
+
 /// The prompter named by `--prompter`; `gui` runs `verbs-prompter` from `helper_dir`.
-pub fn prompter_from_flag(name: &str, helper_dir: &Path) -> Option<Arc<dyn Prompter>> {
-    match name {
-        "gui" => Some(Arc::new(GuiPrompter {
+pub fn prompter_from_flag(flag: PrompterFlag, helper_dir: &Path) -> Arc<dyn Prompter> {
+    match flag {
+        PrompterFlag::Gui => Arc::new(GuiPrompter {
             program: helper_dir.join("verbs-prompter"),
-        })),
-        "tty" => Some(Arc::new(TtyPrompter::default())),
-        "fixed:allow" => Some(Arc::new(FixedPrompter {
+        }),
+        PrompterFlag::Tty => Arc::new(TtyPrompter::default()),
+        PrompterFlag::FixedAllow => Arc::new(FixedPrompter {
             answer: Answer::Allow,
-        })),
-        "fixed:deny" => Some(Arc::new(FixedPrompter {
+        }),
+        PrompterFlag::FixedDeny => Arc::new(FixedPrompter {
             answer: Answer::Deny,
-        })),
-        _ => None,
+        }),
     }
 }

@@ -29,23 +29,16 @@ fn spawn_terminal_reader() -> Option<UnboundedReceiver<(Instant, String)>> {
 }
 
 fn terminal_columns() -> usize {
-    use std::os::fd::AsRawFd;
-    let Ok(tty) = std::fs::File::open("/dev/tty") else {
-        return FALLBACK_COLUMNS;
-    };
-    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
-    let ok = unsafe { libc::ioctl(tty.as_raw_fd(), libc::TIOCGWINSZ, &mut size) } == 0;
-    if ok && size.ws_col > 0 {
-        size.ws_col.into()
-    } else {
-        FALLBACK_COLUMNS
-    }
+    std::fs::File::open("/dev/tty")
+        .ok()
+        .and_then(|tty| rustix::termios::tcgetwinsize(&tty).ok())
+        .filter(|size| size.ws_col > 0)
+        .map_or(FALLBACK_COLUMNS, |size| size.ws_col.into())
 }
 
 fn discard_typed_input() {
-    use std::os::fd::AsRawFd;
     if let Ok(tty) = std::fs::File::open("/dev/tty") {
-        unsafe { libc::tcflush(tty.as_raw_fd(), libc::TCIFLUSH) };
+        let _ = rustix::termios::tcflush(&tty, rustix::termios::QueueSelector::IFlush);
     }
 }
 
