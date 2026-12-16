@@ -212,8 +212,9 @@ SHOULD ask the user to open the application.
 
 An action definition is a JSON object derived from the MCP `Tool` definition
 in [MCP revision 2025-11-25][mcp-tools]. This document defines the format, so
-later MCP revisions do not change it. The schema is
-[`schema/action.schema.json`](schema/action.schema.json).
+later MCP revisions do not change it. A
+[JSON Schema for action definitions](schema/action.schema.json) specifies this
+format.
 
 | Field          | Type   | Required | Description                                                                                           |
 | -------------- | ------ | -------- | ----------------------------------------------------------------------------------------------------- |
@@ -628,12 +629,13 @@ ID is for display and logging. Providers rely on the broker for access control.
 
 ## 11. Interfaces
 
-These interface files define all methods, signals, options and errors:
+These D-Bus interface definitions specify all methods, signals, options and
+errors:
 
-| Interface                 | Implemented by | File                                                                 |
-| ------------------------- | -------------- | -------------------------------------------------------------------- |
-| `nz.blair.Verbs1`         | The broker     | [dbus/nz.blair.Verbs1.xml](dbus/nz.blair.Verbs1.xml)                 |
-| `nz.blair.VerbsProvider1` | Providers      | [dbus/nz.blair.VerbsProvider1.xml](dbus/nz.blair.VerbsProvider1.xml) |
+| Interface                 | Implemented by | Definition                                                 |
+| ------------------------- | -------------- | ---------------------------------------------------------- |
+| `nz.blair.Verbs1`         | The broker     | [Broker interface XML](dbus/nz.blair.Verbs1.xml)           |
+| `nz.blair.VerbsProvider1` | Providers      | [Provider interface XML](dbus/nz.blair.VerbsProvider1.xml) |
 
 Both use only standard `org.freedesktop.DBus.Error` errors.
 
