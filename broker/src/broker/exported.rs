@@ -5,8 +5,6 @@ use zbus::object_server::{DispatchResult2, Interface, SignalEmitter};
 use zbus::zvariant::{OwnedValue, Value};
 use zbus::{Connection, Message, ObjectServer, fdo};
 
-// zbus's `interface` macro introspects a `ResponseDispatchNotifier` return
-// value as an output argument with an empty signature.
 pub(super) struct ExportedVerbs(pub(super) VerbsInterface);
 
 #[async_trait::async_trait]
