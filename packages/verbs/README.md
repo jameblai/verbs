@@ -1,6 +1,7 @@
 # @verbs/verbs
 
-TypeScript library for [Verbs](../../spec/verbs.md) providers and clients.
+`@verbs/verbs` is a TypeScript library for [Verbs](../../spec/verbs.md)
+providers and clients.
 
 ## Provider
 
@@ -24,9 +25,11 @@ const provider = await createProvider({
 await provider.close();
 ```
 
-- `input` and `output` accept any [Standard Schema](https://standardschema.dev)
-  with JSON Schema support (Zod 4, ArkType, Valibot) or `fromJsonSchema(...)`.
-- `confirmation` is `"none"`, `"prompt"` or `"always"` (default `"always"`).
+- `input` and `output` accept `fromJsonSchema(...)` or any
+  [Standard Schema](https://standardschema.dev) with JSON Schema support, such
+  as Zod 4, ArkType or Valibot.
+- `confirmation` is `"none"`, `"prompt"` or `"always"`, and defaults to
+  `"always"`.
 - Return a string, an object matching `output`, or `fail(message)` for
   user-facing errors. Call `provider.setActions(...)` to update actions at
   runtime.
@@ -51,15 +54,17 @@ else console.error(result.error.message);
 await client.close();
 ```
 
-Use `listApps`, `requestConnection` (or `chooseApp`) and `listActions` before
+Use `listApps`, `requestConnection` or `chooseApp`, and `listActions` before
 `invoke`. Pass `name` to `connectClient` when running without a process app ID.
 
 ## Notes
 
-- **Errors**: setup functions throw; client methods return
-  `{ success: true, data } | { success: false, error }` with tagged errors
-  (`_tag`). Both `Provider` and `Client` support `await using`.
-- **Bus**: uses `DBUS_SESSION_BUS_ADDRESS`, falling back to
-  `$XDG_RUNTIME_DIR/bus` or `/run/user/<uid>/bus`, or `busAddress`.
-- **Bundling**: ships TypeScript sources. Mark `x11` as external when bundling
-  for Node or Electron (e.g. `bun build --external x11`).
+- **Errors.** Setup functions throw. Client methods return
+  `{ success: true, data } | { success: false, error }`, where each error
+  carries a `_tag` field. Both `Provider` and `Client` support `await using`.
+- **Bus.** The library connects to `busAddress` if passed, or to
+  `DBUS_SESSION_BUS_ADDRESS`, falling back to `$XDG_RUNTIME_DIR/bus` or
+  `/run/user/<uid>/bus`.
+- **Bundling.** The package ships TypeScript sources. Mark `x11` as external
+  when bundling for Node or Electron, for example with
+  `bun build --external x11`.

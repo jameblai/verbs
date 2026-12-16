@@ -1,23 +1,22 @@
 <?xml version="1.0"?>
 <!--
-  Verbs 0.1 (draft). See spec/verbs.md, section 4.
+  Verbs 0.1 draft. See spec/verbs.md, section 4.
 -->
 <node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
   <!--
       nz.blair.VerbsProvider1:
       @short_description: Implemented by applications that expose actions
 
-      Exported on the application's ``org.freedesktop.Application`` object
-      path, for example ``/org/example/Mail`` for ``org.example.Mail``, while
-      the application owns its app ID as a bus name. The application lists
-      the interface with ``Implements=nz.blair.VerbsProvider1;`` in its
-      desktop file.
+      An application exports this interface on its
+      ``org.freedesktop.Application`` object path, for example
+      ``/org/example/Mail`` for ``org.example.Mail``, while owning its app ID
+      as a bus name. The application lists the interface with
+      ``Implements=nz.blair.VerbsProvider1;`` in its desktop file.
 
-      Every method call MUST be rejected with
+      The provider MUST reject every method call with
       ``org.freedesktop.DBus.Error.AccessDenied`` unless it comes from the
       current owner of ``nz.blair.Verbs``. Anyone may read the ``version``
-      property. Calls arrive at the provider's
-      unique bus name.
+      property. Calls arrive at the provider's unique bus name.
 
       This documentation describes version 1 of this interface.
   -->
@@ -27,8 +26,8 @@
         ListActions:
         @options: Vardict with optional further information.
         @actions: JSON array of action definitions, with titles and
-          descriptions in the session's language. A list larger than 4 MiB
-          is treated as empty.
+          descriptions in the session's language. The broker treats a list
+          larger than 4 MiB as empty.
     -->
     <method name="ListActions">
       <arg type="a{sv}" name="options" direction="in"/>
@@ -42,10 +41,9 @@
         @arguments: JSON object with the arguments. The provider MUST
           validate it against the action's ``inputSchema``.
         @context: Vardict with information about the call.
-        @result: JSON object in the shape of an MCP ``CallToolResult``,
-          passed to the client unchanged. Anything else ends the call with
-          reason ``failed``.
-          A result larger than 1 MiB ends the call with reason ``failed``.
+        @result: JSON object in the shape of an MCP ``CallToolResult``, which
+          the broker passes to the client unchanged. Any other value, or a
+          result larger than 1 MiB, ends the call with reason ``failed``.
 
         Runs an action and replies when it is done. The broker waits
         without a timeout. An action that ran but failed returns a result

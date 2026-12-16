@@ -1,11 +1,11 @@
 # Conformance cases
 
-Shared test data run by both the Rust broker and the TypeScript library.
+Both the Rust broker and the TypeScript library run these shared test cases.
 
-| File                                 | Covers                                            |
-| ------------------------------------ | ------------------------------------------------- |
-| [`arguments.json`](arguments.json)   | Argument checks on `Invoke` (Section 9.3)         |
-| [`actions.json`](actions.json)       | Dropping invalid action definitions (Section 5.2) |
-| [`unit-names.json`](unit-names.json) | App IDs from systemd unit names (Section 3)       |
+| File                                 | Section | Covers                              |
+| ------------------------------------ | ------- | ----------------------------------- |
+| [`arguments.json`](arguments.json)   | 9.3     | Argument checks on `Invoke`         |
+| [`actions.json`](actions.json)       | 5.2     | Dropping invalid action definitions |
+| [`unit-names.json`](unit-names.json) | 3       | App IDs from systemd unit names     |
 
 Update matching cases here whenever rules in `verbs.md` change.
