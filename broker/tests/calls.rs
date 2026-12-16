@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use verbs_broker::prompt::Answer;
 use zbus::zvariant::Value;
 
@@ -313,6 +313,68 @@ async fn prompts_wait_out_a_cooldown_after_a_denial() {
     }
     let seen = env.prompter.seen.lock().unwrap();
     assert!(seen.calls[1].0 - seen.calls[0].0 >= Duration::from_millis(500));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_or_leaving_a_shown_prompt_starts_the_cooldown_like_a_denial() {
+    let _bus = bus_name_lock();
+    let mut env = Env::new(Answer::Allow);
+    env.deny_cooldown = Duration::from_millis(500);
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.seed_connection_before_start(ASSISTANT, MAIL, &[("send", "always")]);
+    env.start().await;
+    let _p = start_provider(MAIL, MAIL_ACTIONS).await;
+    wait_until_running(MAIL, true).await;
+    let mut c = Client::named(ASSISTANT).await;
+    env.prompter.hold();
+    c.invoke("shown", MAIL, "send", "{}").await.unwrap();
+    wait_for("prompt shown", || async { env.prompter.open_prompts() == 1 }).await;
+    let cancelled_at = Instant::now();
+    c.cancel("shown").await.unwrap();
+    c.finished("shown").await;
+    env.prompter.release();
+    c.invoke("next", MAIL, "send", "{}").await.unwrap();
+    assert_eq!(c.finished("next").await.0, 0);
+
+    env.prompter.hold();
+    let leaving = Client::named(ASSISTANT).await;
+    leaving.invoke("shown", MAIL, "send", "{}").await.unwrap();
+    wait_for("prompt shown", || async { env.prompter.open_prompts() == 1 }).await;
+    let left_at = Instant::now();
+    leaving.leave_bus().await;
+    wait_for("prompt closed", || async { env.prompter.open_prompts() == 0 }).await;
+    env.prompter.release();
+    c.invoke("after-leaving", MAIL, "send", "{}").await.unwrap();
+    assert_eq!(c.finished("after-leaving").await.0, 0);
+
+    let seen = env.prompter.seen.lock().unwrap();
+    assert!(seen.calls[1].0 - cancelled_at >= Duration::from_millis(500));
+    assert!(seen.calls[3].0 - left_at >= Duration::from_millis(500));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn denying_a_call_prompt_denies_the_clients_queued_calls_too() {
+    let _bus = bus_name_lock();
+    let (env, p) = mail_env(Answer::Deny).await;
+    let mut c = connected_client(&env, ASSISTANT).await;
+    let mut same_client = Client::named(ASSISTANT).await;
+    env.prompter.hold();
+    c.invoke("shown", MAIL, "send", "{}").await.unwrap();
+    wait_for("prompt shown", || async { env.prompter.open_prompts() == 1 }).await;
+    c.invoke("queued", MAIL, "send", "{}").await.unwrap();
+    same_client.invoke("queued", MAIL, "send", "{}").await.unwrap();
+    env.prompter.release();
+    for id in ["shown", "queued"] {
+        assert_eq!(c.finished(id).await.0, 1);
+    }
+    assert_eq!(same_client.finished("queued").await.0, 1);
+    assert_eq!(env.prompter.call_prompts().len(), 1);
+
+    env.prompter.set(Answer::Allow);
+    c.invoke("later", MAIL, "send", "{}").await.unwrap();
+    assert_eq!(c.finished("later").await.0, 0);
+    assert_eq!(env.prompter.call_prompts().len(), 2);
+    assert_eq!(p.calls().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

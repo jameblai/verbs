@@ -1,5 +1,5 @@
 use crate::actions::Level;
-use crate::json::visible;
+use crate::json::{quoted, visible};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -9,6 +9,8 @@ use tokio::sync::mpsc::UnboundedReceiver;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 const IGNORE_INPUT_AFTER_SHOWING_FOR: Duration = Duration::from_millis(500);
+const FALLBACK_COLUMNS: usize = 80;
+const NARROWEST_WRAP: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Answer {
@@ -41,6 +43,7 @@ pub struct ChooserPrompt {
 pub struct ConnectionPrompt {
     pub client_name: String,
     pub provider_name: String,
+    pub provider_app_id: String,
     pub actions: Vec<(Level, String)>,
     pub reason: Option<String>,
 }
@@ -48,8 +51,8 @@ pub struct ConnectionPrompt {
 #[derive(Debug, Clone)]
 pub struct PromptArgument {
     pub name: String,
-    /// The value, numbers exactly as written, with control and format
-    /// characters escaped.
+    /// The value, numbers exactly as written, with control, format and
+    /// line or paragraph separator characters escaped.
     pub value: String,
     pub declared: bool,
 }
@@ -106,24 +109,63 @@ impl Prompter for FixedPrompter {
     }
 }
 
-fn quoted_block(out: &mut String, text: &str) {
-    for line in visible(text, true).lines() {
-        out.push_str("  | ");
-        out.push_str(line);
+fn display_columns(c: char) -> usize {
+    if c.is_ascii() { 1 } else { 2 }
+}
+
+/// Breaks `text` into lines of at most `columns`, at spaces where it can.
+/// Every non-ASCII character counts as two columns, so no line is wider.
+fn wrap(text: &str, columns: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    let mut used = 0;
+    for word in text.split_inclusive(' ') {
+        let word_columns: usize = word.trim_end_matches(' ').chars().map(display_columns).sum();
+        if used > 0 && used + word_columns > columns {
+            lines.push(String::new());
+            used = 0;
+        }
+        for c in word.chars() {
+            if used + display_columns(c) > columns {
+                if c == ' ' {
+                    continue;
+                }
+                lines.push(String::new());
+                used = 0;
+            }
+            lines.last_mut().unwrap().push(c);
+            used += display_columns(c);
+        }
+    }
+    lines
+}
+
+/// Writes `line` wrapped to the terminal's `columns`, leaving the last column free.
+fn wrapped(out: &mut String, first: &str, rest: &str, line: &str, columns: usize) {
+    let width = columns.saturating_sub(first.len().max(rest.len()) + 1).max(NARROWEST_WRAP);
+    for (i, part) in wrap(line, width).iter().enumerate() {
+        out.push_str(if i == 0 { first } else { rest });
+        out.push_str(part);
         out.push('\n');
     }
 }
 
-fn says(out: &mut String, client: &str, reason: &Option<String>) {
-    if let Some(r) = reason {
-        out.push_str(&format!("\n{client} says:\n"));
-        quoted_block(out, r);
+fn quoted_block(out: &mut String, text: &str, columns: usize) {
+    for line in visible(text, true).lines() {
+        wrapped(out, "  | ", "  | ", line, columns);
     }
 }
 
-pub fn chooser_text(p: &ChooserPrompt) -> String {
+fn says(out: &mut String, client: &str, reason: &Option<String>, columns: usize) {
+    if let Some(r) = reason {
+        out.push_str(&format!("\n{client} says:\n"));
+        quoted_block(out, r, columns);
+    }
+}
+
+pub fn chooser_text(p: &ChooserPrompt, columns: usize) -> String {
     let client = visible(&p.client_name, false);
-    let mut s = format!("Which app should {client} use?\n");
+    let mut s = String::new();
+    wrapped(&mut s, "", "  ", &format!("Which app should {client} use?"), columns);
     if p.providers.is_empty() {
         s.push_str("  No apps with actions are running.\n");
     }
@@ -131,50 +173,55 @@ pub fn chooser_text(p: &ChooserPrompt) -> String {
         let name = visible(&pr.name, false);
         let shared = p.providers.iter().filter(|o| o.name == pr.name).count() > 1;
         let id = if shared { format!(" ({})", visible(&pr.app_id, false)) } else { String::new() };
-        s.push_str(&format!("  {}. {name}{id}\n", i + 1));
+        wrapped(&mut s, "  ", "     ", &format!("{}. {name}{id}", i + 1), columns);
     }
-    says(&mut s, &client, &p.reason);
+    says(&mut s, &client, &p.reason, columns);
     s
 }
 
-pub fn connection_text(p: &ConnectionPrompt) -> String {
+pub fn connection_text(p: &ConnectionPrompt, columns: usize) -> String {
     let client = visible(&p.client_name, false);
     let provider = visible(&p.provider_name, false);
-    let mut s = format!("Allow {client} to use {provider}?\n");
+    let mut s = String::new();
+    wrapped(&mut s, "", "  ", &format!("Allow {client} to use {provider}?"), columns);
+    wrapped(&mut s, "  ", "  ", &format!("({})", visible(&p.provider_app_id, false)), columns);
     let groups = [
         (Level::None, "Without asking you:".to_string()),
-        (Level::Prompt, format!("{provider} suggests asking you first:")),
+        (Level::Prompt, format!("{provider} asks {client} to check with you before:")),
         (Level::Always, "Asks you every time:".to_string()),
     ];
     for (level, heading) in groups {
         let names: Vec<String> = p.actions.iter().filter(|(l, _)| *l == level).map(|(_, n)| visible(n, false)).collect();
         if !names.is_empty() {
-            s.push_str(&format!("\n{heading}\n  {}\n", names.join(", ")));
+            s.push('\n');
+            wrapped(&mut s, "", "  ", &heading, columns);
+            wrapped(&mut s, "  ", "  ", &names.join(", "), columns);
         }
     }
     if p.actions.is_empty() {
         s.push_str(&format!("\n{provider} offers no actions right now.\n"));
     }
-    says(&mut s, &client, &p.reason);
+    says(&mut s, &client, &p.reason, columns);
     s
 }
 
-pub fn call_text(p: &CallPrompt) -> String {
+pub fn call_text(p: &CallPrompt, columns: usize) -> String {
     let client = visible(&p.client_name, false);
     let provider = visible(&p.provider_name, false);
-    let mut s = format!("Allow {client} to use \"{}\" in {provider}?\n", visible(&p.action_name, false));
+    let mut s = String::new();
+    wrapped(&mut s, "", "  ", &format!("Allow {client} to use \"{}\" in {provider}?", visible(&p.action_name, false)), columns);
     if let Some(d) = &p.description {
         s.push('\n');
-        quoted_block(&mut s, d);
+        quoted_block(&mut s, d, columns);
     }
     if !p.arguments.is_empty() {
         s.push('\n');
     }
     for a in &p.arguments {
         let mark = if a.declared { String::new() } else { format!("   (not expected by {provider})") };
-        s.push_str(&format!("  {}: {}{mark}\n", visible(&a.name, false), a.value));
+        wrapped(&mut s, "  ", "      ", &format!("{}: {}{mark}", quoted(&a.name), a.value), columns);
     }
-    says(&mut s, &client, &p.reason);
+    says(&mut s, &client, &p.reason, columns);
     s
 }
 
@@ -201,6 +248,21 @@ fn spawn_terminal_reader() -> Option<UnboundedReceiver<(Instant, String)>> {
         }
     });
     Some(rx)
+}
+
+fn terminal_columns() -> usize {
+    use std::os::fd::AsRawFd;
+    let Ok(tty) = std::fs::File::open("/dev/tty") else { return FALLBACK_COLUMNS };
+    let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+    let ok = unsafe { libc::ioctl(tty.as_raw_fd(), libc::TIOCGWINSZ, &mut size) } == 0;
+    if ok && size.ws_col > 0 { size.ws_col.into() } else { FALLBACK_COLUMNS }
+}
+
+fn discard_typed_input() {
+    use std::os::fd::AsRawFd;
+    if let Ok(tty) = std::fs::File::open("/dev/tty") {
+        unsafe { libc::tcflush(tty.as_raw_fd(), libc::TCIFLUSH) };
+    }
 }
 
 fn write_to_terminal(text: &str) -> bool {
@@ -230,14 +292,17 @@ impl TtyPrompter {
             *lines = spawn_terminal_reader();
         }
         let rx = lines.as_mut()?;
+        discard_typed_input();
         if !write_to_terminal(&format!("\n{text}\n{question} ")) {
             return None;
         }
         let mut withdrawn_notice = PrintWithdrawnOnDrop { answered: false };
-        let shown = Instant::now();
+        tokio::time::sleep(IGNORE_INPUT_AFTER_SHOWING_FOR).await;
+        discard_typed_input();
+        let accept_from = Instant::now();
         loop {
             let (at, line) = rx.recv().await?;
-            if at < shown + IGNORE_INPUT_AFTER_SHOWING_FOR {
+            if at < accept_from {
                 continue;
             }
             if let Some(v) = accept(line.trim()) {
@@ -263,7 +328,7 @@ impl Prompter for TtyPrompter {
             let n = p.providers.len();
             let ids: Vec<String> = p.providers.iter().map(|x| x.app_id.clone()).collect();
             let r = self
-                .ask(chooser_text(&p), "Type a number, or cancel:", move |s| {
+                .ask(chooser_text(&p, terminal_columns()), "Type a number, or cancel:", move |s| {
                     if s.eq_ignore_ascii_case("cancel") {
                         return Some(Choice::Cancelled);
                     }
@@ -277,13 +342,13 @@ impl Prompter for TtyPrompter {
 
     fn connect(&self, p: ConnectionPrompt) -> BoxFuture<'_, Answer> {
         Box::pin(async move {
-            self.ask(connection_text(&p), "allow / deny:", allow_or_deny).await.unwrap_or(Answer::Unavailable)
+            self.ask(connection_text(&p, terminal_columns()), "allow / deny:", allow_or_deny).await.unwrap_or(Answer::Unavailable)
         })
     }
 
     fn call(&self, p: CallPrompt) -> BoxFuture<'_, Answer> {
         Box::pin(async move {
-            self.ask(call_text(&p), "allow / deny:", allow_or_deny).await.unwrap_or(Answer::Unavailable)
+            self.ask(call_text(&p, terminal_columns()), "allow / deny:", allow_or_deny).await.unwrap_or(Answer::Unavailable)
         })
     }
 
@@ -318,11 +383,13 @@ mod tests {
                 PromptArgument { name: "to".into(), value: "\"a@b\"".into(), declared: true },
                 PromptArgument { name: "x".into(), value: "1e400".into(), declared: false },
             ],
-            reason: Some("because".into()),
-        });
+            reason: Some("because\u{2028}".into()),
+        }, 80);
         assert!(t.starts_with("Allow Claude to use \"Send email\" in Mail?"));
         assert!(t.contains("Sends\\u{1b}[2J"));
-        assert!(t.contains("x: 1e400   (not expected by Mail)"));
+        assert!(t.contains("  \"to\": \"a@b\"\n"));
+        assert!(t.contains("\"x\": 1e400   (not expected by Mail)"));
+        assert!(t.contains("  | because\\u{2028}\n"));
         assert!(t.contains("Claude says:\n  | because"));
         assert!(!t.contains('\u{1b}'));
     }
@@ -331,13 +398,49 @@ mod tests {
     fn connection_text_groups() {
         let t = connection_text(&ConnectionPrompt {
             client_name: "Claude".into(),
-            provider_name: "Mail".into(),
-            actions: vec![(Level::None, "Search".into()), (Level::Always, "Send email".into())],
+            provider_name: "Evolution".into(),
+            provider_app_id: "org.evil.Mail".into(),
+            actions: vec![(Level::None, "Search".into()), (Level::Prompt, "Archive".into()), (Level::Always, "Send email".into())],
             reason: None,
-        });
+        }, 80);
+        assert!(t.starts_with("Allow Claude to use Evolution?\n  (org.evil.Mail)\n"));
         assert!(t.contains("Without asking you:\n  Search"));
+        assert!(t.contains("Evolution asks Claude to check with you before:\n  Archive"));
         assert!(t.contains("Asks you every time:\n  Send email"));
-        assert!(!t.contains("suggests"));
+    }
+
+    #[test]
+    fn quoted_blocks_mark_every_wrapped_line() {
+        let long = format!("{} {}\n{}", "word ".repeat(30), "x".repeat(100), "é".repeat(50));
+        let t = call_text(&CallPrompt {
+            client_name: "Claude".into(),
+            provider_name: "Mail".into(),
+            action_name: "Send".into(),
+            description: Some(long.clone()),
+            arguments: vec![],
+            reason: Some(long),
+        }, 40);
+        let quoted: Vec<&str> = t.lines().filter(|l| l.contains("word") || l.contains('x') || l.contains('é')).collect();
+        assert!(quoted.len() > 10);
+        for line in quoted {
+            assert!(line.starts_with("  | "), "{line:?}");
+            assert!(line.chars().map(display_columns).sum::<usize>() < 40, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn long_argument_values_wrap_with_an_indent() {
+        let t = call_text(&CallPrompt {
+            client_name: "Claude".into(),
+            provider_name: "Mail".into(),
+            action_name: "Send".into(),
+            description: None,
+            arguments: vec![PromptArgument { name: "body".into(), value: format!("\"{}\"", "y ".repeat(40)), declared: true }],
+            reason: None,
+        }, 40);
+        let lines: Vec<&str> = t.lines().filter(|l| l.contains('y')).collect();
+        assert!(lines[0].starts_with("  \"body\": \"y y"));
+        assert!(lines.len() > 1 && lines[1..].iter().all(|l| l.starts_with("      y")));
     }
 
     #[test]
@@ -347,7 +450,7 @@ mod tests {
             client_name: "Claude".into(),
             providers: vec![choice("org.a.Mail", "Mail"), choice("org.b.Mail", "Mail"), choice("org.c.Files", "Files")],
             reason: None,
-        });
+        }, 80);
         assert!(t.contains("1. Mail (org.a.Mail)\n  2. Mail (org.b.Mail)\n  3. Files\n"));
     }
 
@@ -366,7 +469,13 @@ mod tests {
         }
         let p = TtyPrompter { one_prompt_at_a_time: Default::default() };
         let r = p
-            .connect(ConnectionPrompt { client_name: "c".into(), provider_name: "p".into(), actions: vec![], reason: None })
+            .connect(ConnectionPrompt {
+                client_name: "c".into(),
+                provider_name: "p".into(),
+                provider_app_id: "org.p".into(),
+                actions: vec![],
+                reason: None,
+            })
             .await;
         assert_eq!(r, Answer::Unavailable);
     }

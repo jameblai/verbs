@@ -153,6 +153,24 @@ async fn notify_actions_changed_refetches_the_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn notify_actions_changed_during_a_list_actions_call_fetches_once_more_after_it() {
+    let _bus = bus_name_lock();
+    let _env = mail_installed_and_connected_to_assistant().await;
+    let p = start_provider_holding_list_actions(MAIL, SEARCH_ONLY).await;
+    wait_for("ListActions called", || async { p.list_actions_calls() == 1 }).await;
+    *p.state.actions.lock().unwrap() = SEARCH_ONLY.replace("search\"", "search\",\"title\":\"Latest\"");
+    for _ in 0..3000 {
+        p.notify_changed().await;
+    }
+    assert_eq!(p.list_actions_calls(), 1);
+    p.release_list_actions();
+    let c = Client::named(ASSISTANT).await;
+    wait_for("latest list applied", || async { c.list_actions(MAIL).await.unwrap().contains("Latest") }).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(p.list_actions_calls(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn notify_actions_changed_from_anyone_but_the_provider_is_ignored() {
     let _bus = bus_name_lock();
     let _env = mail_installed_and_connected_to_assistant().await;

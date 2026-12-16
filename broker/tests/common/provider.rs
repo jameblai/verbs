@@ -44,11 +44,12 @@ impl FakeProvider {
         let _ = options;
         self.state.list_actions_calls.fetch_add(1, Ordering::SeqCst);
         self.state.list_actions_destinations.lock().unwrap().push(destination(&hdr));
+        let actions = self.state.actions.lock().unwrap().clone();
         let _ = self.state.list_actions_open.subscribe().wait_for(|open| *open).await;
         if self.state.list_actions_fails.load(Ordering::SeqCst) {
             return Err(fdo::Error::Failed("cannot list".into()));
         }
-        Ok(self.state.actions.lock().unwrap().clone())
+        Ok(actions)
     }
 
     async fn invoke(

@@ -12,6 +12,7 @@ use exported::ExportedVerbs;
 use interface::VerbsInterface;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
@@ -79,9 +80,10 @@ impl Peer {
 
 struct OpenRequest {
     serial: u64,
-    client_app_id: String,
+    client: ClientKey,
     connection_request: bool,
     cancel: CancellationToken,
+    prompt_open: Arc<AtomicBool>,
 }
 
 struct RunningProvider {
@@ -90,13 +92,15 @@ struct RunningProvider {
     listed: bool,
     actions_replaced: Arc<tokio::sync::Notify>,
     owner_gone: CancellationToken,
-    fetch_generation: u64,
+    fetching: bool,
+    fetch_again: bool,
 }
 
 struct ClientPrompts {
     call_prompt_turn: Arc<tokio::sync::Semaphore>,
     calls_waiting_for_prompt: usize,
     denial_cooldown_until: Option<Instant>,
+    call_denials: u64,
 }
 
 impl Default for ClientPrompts {
@@ -105,6 +109,7 @@ impl Default for ClientPrompts {
             call_prompt_turn: Arc::new(tokio::sync::Semaphore::new(1)),
             calls_waiting_for_prompt: 0,
             denial_cooldown_until: None,
+            call_denials: 0,
         }
     }
 }
@@ -114,7 +119,7 @@ struct State {
     store: Store,
     peers: HashMap<String, Peer>,
     providers: HashMap<String, RunningProvider>,
-    prompts_by_client_app_id: HashMap<String, ClientPrompts>,
+    prompts_by_client: HashMap<ClientKey, ClientPrompts>,
     serial: u64,
 }
 
@@ -153,7 +158,7 @@ impl Broker {
                 store: Store::load(&cfg.state_dir),
                 peers: HashMap::new(),
                 providers: HashMap::new(),
-                prompts_by_client_app_id: HashMap::new(),
+                prompts_by_client: HashMap::new(),
                 serial: 0,
             }),
             shutdown: CancellationToken::new(),
@@ -257,7 +262,7 @@ impl Inner {
         let still_open = {
             let mut st = self.state.lock().unwrap();
             match st.peers.get_mut(sender) {
-                Some(p) if p.requests.get(request_id).is_some_and(|r| r.serial == serial) => {
+                Some(p) if p.requests.get(request_id).is_some_and(|r| r.serial == serial && !r.cancel.is_cancelled()) => {
                     p.requests.remove(request_id);
                     true
                 }
@@ -269,32 +274,43 @@ impl Inner {
         }
     }
 
-    fn open_requests(st: &State, app_id: &str, connection_requests_only: bool) -> usize {
+    fn open_requests(st: &State, client: &ClientKey, connection_requests_only: bool) -> usize {
         st.peers
             .values()
             .flat_map(|p| p.requests.values())
-            .filter(|r| r.client_app_id == app_id && (!connection_requests_only || r.connection_request))
+            .filter(|r| &r.client == client && (!connection_requests_only || r.connection_request))
             .count()
     }
 
     fn peer_left(&self, unique: &str) {
-        if let Some(p) = self.state.lock().unwrap().peers.remove(unique) {
-            for r in p.requests.values() {
-                r.cancel.cancel();
-            }
+        let mut st = self.state.lock().unwrap();
+        let Some(p) = st.peers.remove(unique) else { return };
+        for r in p.requests.values() {
+            self.cancel_request(&mut st, r);
         }
     }
 
-    async fn wait_out_denial_cooldown(&self, app_id: &str) {
-        let until = self.state.lock().unwrap().prompts_by_client_app_id.get(app_id).and_then(|c| c.denial_cooldown_until);
+    /// Ends `r` unreported; a cancelled prompt counts as a denial for the cooldown.
+    fn cancel_request(&self, st: &mut State, r: &OpenRequest) {
+        r.cancel.cancel();
+        if r.prompt_open.load(Ordering::SeqCst) {
+            self.start_denial_cooldown_locked(st, &r.client);
+        }
+    }
+
+    async fn wait_out_denial_cooldown(&self, client: &ClientKey) {
+        let until = self.state.lock().unwrap().prompts_by_client.get(client).and_then(|c| c.denial_cooldown_until);
         if let Some(until) = until {
             tokio::time::sleep_until(until.into()).await;
         }
     }
 
-    fn start_denial_cooldown(&self, app_id: &str) {
-        let mut st = self.state.lock().unwrap();
-        st.prompts_by_client_app_id.entry(app_id.to_string()).or_default().denial_cooldown_until =
+    fn start_denial_cooldown(&self, client: &ClientKey) {
+        self.start_denial_cooldown_locked(&mut self.state.lock().unwrap(), client);
+    }
+
+    fn start_denial_cooldown_locked(&self, st: &mut State, client: &ClientKey) {
+        st.prompts_by_client.entry(client.clone()).or_default().denial_cooldown_until =
             Some(Instant::now() + self.cfg.deny_cooldown);
     }
 

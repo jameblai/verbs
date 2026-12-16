@@ -6,7 +6,9 @@ use common::*;
 use std::collections::HashMap;
 use std::time::Duration;
 use verbs_broker::prompt::Answer;
+use futures_util::StreamExt;
 use zbus::zvariant::Value;
+use zbus::{Message, MessageStream};
 
 const QUIET: Duration = Duration::from_millis(300);
 
@@ -35,6 +37,36 @@ async fn request_id_can_be_reused_once_its_request_finished() {
     c.finished("cancelled").await;
     c.invoke("cancelled", MAIL, "search", "{}").await.unwrap();
     assert_eq!(c.finished("cancelled").await.0, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelled_request_id_stays_in_use_until_its_finished_is_sent() {
+    let _bus = bus_name_lock();
+    let (env, _p) = mail_env(Answer::Allow).await;
+    let c = connected_client(&env, ASSISTANT).await;
+    let mut incoming = MessageStream::from(&c.conn);
+    let call = |method: &'static str| Message::method_call(PATH, method).unwrap().destination(BROKER).unwrap().interface(IFACE).unwrap();
+    for n in 0..20 {
+        let id = format!("r{n}");
+        c.invoke(&id, MAIL, "slow", "{}").await.unwrap();
+        let reuse = call("Invoke").build(&(id.as_str(), MAIL, "search", "{}", HashMap::<&str, Value>::new())).unwrap();
+        c.conn.send(&call("Cancel").build(&(id.as_str(),)).unwrap()).await.unwrap();
+        c.conn.send(&reuse).await.unwrap();
+        let mut finished_sent = false;
+        loop {
+            let m = incoming.next().await.unwrap().unwrap();
+            let h = m.header();
+            if h.member().is_some_and(|x| x == "Finished") && m.body().deserialize::<(String, u32, Dict)>().unwrap().0 == id {
+                finished_sent = true;
+            } else if h.reply_serial() == Some(reuse.primary_header().serial_num()) {
+                match h.error_name() {
+                    Some(e) => assert_eq!(e.as_str(), INVALID_ARGS),
+                    None => assert!(finished_sent, "{id} was reused before its Finished was sent"),
+                }
+                break;
+            }
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

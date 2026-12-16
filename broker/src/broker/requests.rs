@@ -1,23 +1,25 @@
 use super::{Inner, Outcome, PROVIDER_INTERFACE};
-use crate::actions::{Action, Level};
+use crate::actions::Action;
 use crate::desktop::object_path_for;
 use crate::json::{self, Node, Value as JValue};
 use crate::prompt::{Answer, CallPrompt, ChooserPrompt, Choice, ConnectionPrompt, NotRunningPrompt, PromptArgument, ProviderChoice};
 use crate::store::{ClientKey, StoredConnection};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio_util::sync::CancellationToken;
 use zbus::zvariant::Value;
 
 pub(super) struct WaitingForPromptSlot {
     pub(super) inner: Arc<Inner>,
-    pub(super) app_id: String,
+    pub(super) key: ClientKey,
+    pub(super) call_denials_when_queued: u64,
 }
 
 impl Drop for WaitingForPromptSlot {
     fn drop(&mut self) {
         if let Ok(mut st) = self.inner.state.lock()
-            && let Some(p) = st.prompts_by_client_app_id.get_mut(&self.app_id)
+            && let Some(p) = st.prompts_by_client.get_mut(&self.key)
         {
             p.calls_waiting_for_prompt = p.calls_waiting_for_prompt.saturating_sub(1);
         }
@@ -40,6 +42,7 @@ pub(super) struct InvokeCall {
     pub(super) reason: Option<String>,
     pub(super) token: Option<String>,
     pub(super) serial: u64,
+    pub(super) prompt_open: Arc<AtomicBool>,
 }
 
 const APP_QUIT: &str = "the application quit";
@@ -55,7 +58,13 @@ impl Inner {
         indexed(self)
     }
 
-    pub(super) async fn run_connection(self: &Arc<Self>, key: &ClientKey, app_id: &str, reason: Option<String>) -> Outcome {
+    pub(super) async fn run_connection(
+        self: &Arc<Self>,
+        key: &ClientKey,
+        app_id: &str,
+        reason: Option<String>,
+        prompt_open: &AtomicBool,
+    ) -> Outcome {
         let client_name = self.display_name(&key.app_id);
         let mut app_id = app_id.to_string();
         let chosen = app_id.is_empty();
@@ -71,12 +80,15 @@ impl Inner {
                 v.sort_by(|a, b| a.app_id.cmp(&b.app_id));
                 v
             };
-            self.wait_out_denial_cooldown(&key.app_id).await;
+            self.wait_out_denial_cooldown(key).await;
             let prompt = ChooserPrompt { client_name: client_name.clone(), providers, reason: reason.clone() };
-            match self.cfg.prompter.choose(prompt).await {
+            prompt_open.store(true, Ordering::SeqCst);
+            let choice = self.cfg.prompter.choose(prompt).await;
+            prompt_open.store(false, Ordering::SeqCst);
+            match choice {
                 Choice::Picked(id) => app_id = id,
                 Choice::Cancelled => {
-                    self.start_denial_cooldown(&key.app_id);
+                    self.start_denial_cooldown(key);
                     return Outcome::denied();
                 }
                 Choice::Unavailable => return Outcome::other("prompt_unavailable"),
@@ -108,20 +120,25 @@ impl Inner {
         };
 
         let actions: Vec<Action> = connected.unwrap_or_else(|| all_actions.to_vec());
-        self.wait_out_denial_cooldown(&key.app_id).await;
+        self.wait_out_denial_cooldown(key).await;
         let prompt = ConnectionPrompt {
             client_name,
             provider_name,
+            provider_app_id: app_id.clone(),
             actions: actions.iter().map(|a| (a.level, a.display_name.clone())).collect(),
             reason,
         };
         let answer = tokio::select! {
             _ = owner_gone.cancelled() => return Outcome::failed(APP_QUIT),
-            a = self.cfg.prompter.connect(prompt) => a,
+            a = async {
+                prompt_open.store(true, Ordering::SeqCst);
+                self.cfg.prompter.connect(prompt).await
+            } => a,
         };
+        prompt_open.store(false, Ordering::SeqCst);
         match answer {
             Answer::Deny => {
-                self.start_denial_cooldown(&key.app_id);
+                self.start_denial_cooldown(key);
                 Outcome::denied()
             }
             Answer::Unavailable => Outcome::other("prompt_unavailable"),
@@ -187,10 +204,10 @@ impl Inner {
         let Some(InvokeTarget { unique, owner_gone, actions_replaced, action }) = target else {
             return Outcome::other("not_running");
         };
-        if action.level == Level::Always {
+        if let Some(waiting_slot) = waiting_slot {
             let turn = {
                 let mut st = self.state.lock().unwrap();
-                st.prompts_by_client_app_id.entry(c.key.app_id.clone()).or_default().call_prompt_turn.clone()
+                st.prompts_by_client.entry(c.key.clone()).or_default().call_prompt_turn.clone()
             };
             let answer = tokio::select! {
                 biased;
@@ -198,17 +215,23 @@ impl Inner {
                 _ = self.until_changed(&c, &unique, &action, &actions_replaced) => return Outcome::failed(ACTION_CHANGED),
                 a = async {
                     let _permit = turn.acquire_owned().await;
-                    self.wait_out_denial_cooldown(&c.key.app_id).await;
-                    self.cfg.prompter.call(self.call_prompt(&c, &action)).await
+                    if self.call_denials(&c.key) != waiting_slot.call_denials_when_queued {
+                        return Answer::Deny;
+                    }
+                    self.wait_out_denial_cooldown(&c.key).await;
+                    c.prompt_open.store(true, Ordering::SeqCst);
+                    let a = self.cfg.prompter.call(self.call_prompt(&c, &action)).await;
+                    if a == Answer::Deny {
+                        self.call_denied(&c.key);
+                    }
+                    a
                 } => a,
             };
+            c.prompt_open.store(false, Ordering::SeqCst);
             drop(waiting_slot);
             match answer {
                 Answer::Allow => {}
-                Answer::Deny => {
-                    self.start_denial_cooldown(&c.key.app_id);
-                    return Outcome::denied();
-                }
+                Answer::Deny => return Outcome::denied(),
                 Answer::Unavailable => return Outcome::other("prompt_unavailable"),
             }
             if owner_gone.is_cancelled() || !self.still_as_shown(&c, &unique, &action) {
@@ -238,6 +261,17 @@ impl Inner {
             return Outcome::failed("the application returned an invalid result");
         }
         Outcome::success("result", result)
+    }
+
+    fn call_denials(&self, key: &ClientKey) -> u64 {
+        self.state.lock().unwrap().prompts_by_client.get(key).map_or(0, |p| p.call_denials)
+    }
+
+    /// Starts the cooldown and ends every call of the client still queued for a prompt.
+    fn call_denied(&self, key: &ClientKey) {
+        let mut st = self.state.lock().unwrap();
+        self.start_denial_cooldown_locked(&mut st, key);
+        st.prompts_by_client.entry(key.clone()).or_default().call_denials += 1;
     }
 
     fn call_prompt(&self, c: &InvokeCall, action: &Action) -> CallPrompt {

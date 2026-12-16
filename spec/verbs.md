@@ -123,7 +123,9 @@ An unsandboxed caller can call `SetName` once per D-Bus connection, before any
 other method, to choose its app ID. A rejected `SetName` does not count, so the
 caller can try again. The broker MUST reject `SetName` from
 sandboxed callers, for names that are not valid D-Bus well-known names, and
-for the app ID of an installed Flatpak. No desktop file is needed.
+for the app ID of an installed Flatpak. No desktop file is needed. A second
+`SetName`, or one after any other method call, fails with
+`org.freedesktop.DBus.Error.AccessDenied`.
 
 The broker MUST reject every method from a caller with an empty app ID with
 `org.freedesktop.DBus.Error.AccessDenied`, except `SetName` and
@@ -195,7 +197,10 @@ that owns a provider's app ID, whether or not the provider counts as running
 yet. A provider counts as running only once its first `ListActions` has
 replied. If `ListActions` has not replied after 25 seconds, the broker MAY
 treat the provider as running with no actions until it calls
-`NotifyActionsChanged`. Providers decide at runtime which actions to list, for
+`NotifyActionsChanged`. The broker SHOULD have at most one `ListActions` call
+to a provider outstanding at a time, and fetch once more when it replies if
+`NotifyActionsChanged` arrived meanwhile, so that a provider cannot exhaust
+the broker's pending calls. Providers decide at runtime which actions to list, for
 example depending on the user's account or enabled features.
 
 The broker only knows the actions of providers that are running. For a
@@ -291,6 +296,11 @@ which providers set when the action ran but failed.
 
 Actions that act on an object refer to it with an opaque string ID returned by
 another action, such as `"msg:4812"`. Clients SHOULD NOT interpret these IDs.
+Providers SHOULD take arguments that decide who is reached, such as
+recipients or people to share with, as explicit values rather than implying
+them through an ID, because the call prompt can only show the arguments. An
+omitted argument SHOULD NOT make an `always` action affect more than it would
+with the argument given.
 
 ## 6. Connections
 
@@ -329,7 +339,7 @@ When a sandboxed client names a provider that is not running, the broker MUST
 still show a window, asking the user to open the application first, and end
 the request with reason `not_running` only once the user closes it. A
 sandboxed client therefore cannot use `RequestConnection` to learn whether an
-application is running. If the user opens the application while this window is
+application is running before the user answers. If the user opens the application while this window is
 shown, the broker MAY continue to the connection prompt. For unsandboxed
 clients the request MAY end at once.
 
@@ -388,15 +398,20 @@ When `confirmation` is absent, the level is `always`.
 ### 7.1 Classification rules
 
 A provider MUST give each action the strictest level that any of these rules
-gives it.
+gives it, judged by the most harmful call the action accepts, not the typical
+one. Providers SHOULD split an action whose arguments can reach very
+different effects, such as a `write_file` that can also write startup files,
+into actions with different levels.
 
 An action MUST be `always` if it:
 
 - **reaches other people**: it sends, posts, publishes, shares, invites,
   comments or replies, or otherwise makes something visible to others;
 - **spends money**: it buys, pays, subscribes, donates or transfers funds;
-- **changes security or account settings**, or reveals secrets such as
-  stored passwords;
+- **sends data the client chose to a server** other than the user's own
+  account with the application, including by opening a URL;
+- **changes security or account settings**, or reveals secrets: credentials
+  the application stores as such, like passwords, keys and tokens;
 - **destroys data permanently**, in a way the user cannot undo in the
   application;
 - **runs code or commands**, such as a shell command, a script or a macro.
@@ -428,6 +443,7 @@ or which view is shown.
 | Password manager | `reveal_password` | `always` | Reveals a secret |
 | Chat | `set_status` | `always` | Visible to others |
 | Terminal | `run_command` | `always` | Runs commands |
+| Browser | `open_url` | `always` | Sends data to a server |
 
 ## 8. Prompts
 
@@ -443,12 +459,13 @@ windows, in the language of the user's session. It MUST:
 - not make allow the default button, and ignore input to a prompt for at
   least 500 ms after it is shown or gains focus, so that a click or key press
   meant for something else cannot answer it;
-- limit how often one client can cause prompts, for example after the user
-  denies one;
+- limit how often one client can cause prompts, counting prompts the client
+  withdrew, for example after the user denies one;
 - not refuse a call prompt because the client is not focused. It MAY instead
   show a notification and open the prompt when the user activates it. Call
   prompts get no activation token from the client, so that a client cannot
-  push a prompt in front of the user;
+  push a prompt in front of the user. Connection prompts may use one, because
+  the user usually starts connecting from the client's own window;
 - not block assistive technologies the user relies on, such as screen readers
   and switch access.
 
@@ -457,16 +474,18 @@ application's desktop file where there is one and the app ID otherwise.
 
 ### 8.1 Connection prompt
 
-The connection prompt names the client and the provider, lists the actions
+The connection prompt names the client and the provider, shows the
+provider's app ID under its name, lists the actions
 grouped by level, and shows the client's reason. When the client is already
 connected, it lists only the actions waiting for approval (Section 6.2). For example:
 
 ```text
 Allow Claude to use Mail?
+  (org.example.Mail)
 
 Without asking you:
   Search messages, Read a message
-Mail suggests asking you first:
+Mail asks Claude to check with you before:
   Archive a message, Move to trash, Create a draft
 Asks you every time:
   Send email, Empty trash
@@ -481,9 +500,10 @@ For an `always` action, the call prompt shows, as separate parts:
 1. the client, the provider and the action's name (Section 5.1), such as
    "Allow Claude to send an email with Mail?";
 2. the action's description;
-3. the arguments, as names and values. Unicode control and format characters
-   (general categories Cc and Cf) are shown as visible escapes, and arguments
-   not declared in `inputSchema.properties` are marked as such;
+3. the arguments, as quoted names and values. Unicode control, format and
+   line and paragraph separator characters (general categories Cc, Cf, Zl and
+   Zp) are shown as visible escapes in every text the prompt shows, and
+   arguments not declared in `inputSchema.properties` are marked as such;
 4. the client's reason, if any, labelled as the client's claim.
 
 It offers allow and deny only. The provider is not contacted until the user
@@ -496,7 +516,8 @@ queue that client's further `always` calls until the prompt is answered. The
 prompt on screen counts toward the limit on waiting calls (Section 10).
 
 If a prompt cannot be shown, or the user denies it, nothing is granted and the
-provider never sees the call. If the provider leaves the bus while a call
+provider never sees the call. When the user denies a call prompt, the client's
+queued `always` calls also end with status 1. If the provider leaves the bus while a call
 prompt for it is shown or queued, the prompt is closed and the call ends with
 reason `failed`.
 
@@ -526,12 +547,15 @@ and the broker later sends exactly one `Finished` signal for that request ID:
   owner of `nz.blair.Verbs`, because other programs can send signals too.
 
 Everything else in this document that is per client, including connections,
-limits and rate limits, is per app ID: a client with several D-Bus
+limits and rate limits, is per app ID together with whether the client is
+sandboxed (Section 6.2): a client with several D-Bus
 connections, such as an application and the MCP bridge it started, shares
 them.
 
 `Cancel` ends one of the connection's own open requests at once with reason
-`cancelled`, and does nothing for a request ID with no open request. A waiting
+`cancelled`, and does nothing for a request ID with no open request. A request
+ID stays in use until its `Finished` has been sent, and clients SHOULD NOT
+reuse one before they have received it. A waiting
 or queued prompt is closed. A call already forwarded to the provider keeps
 running, and its result is discarded.
 
@@ -544,6 +568,10 @@ running, and its result is discarded.
 | 0 | Success. | `app_id` for `RequestConnection`; `result`, the JSON result, for `Invoke`. A result MAY have `isError: true`. |
 | 1 | The user denied the request. | |
 | 2 | Anything else. | `reason`: `failed`, `not_running`, `prompt_unavailable` or `cancelled`. MAY include `error_message`. |
+
+Once a call has been forwarded to the provider, `failed` and `cancelled` do
+not mean that the action did not run. Clients SHOULD NOT retry such a call
+automatically unless the action has `idempotentHint`.
 
 `Invoke` fails with `org.freedesktop.DBus.Error.AccessDenied` both for actions
 the client has not approved and for actions that do not exist, so that clients
@@ -616,8 +644,9 @@ Both use only standard `org.freedesktop.DBus.Error` errors.
   application is as capable as an unsandboxed one.
 - **Unsandboxed programs** can choose their app ID, send input to other
   windows and edit the broker's storage. As everywhere on the Linux desktop,
-  they are trusted. For them, connections and prompts guard against mistakes
-  and manipulated clients, but are not a security boundary.
+  they are trusted. For them, connections and prompts guard against mistakes,
+  and against manipulated clients that cannot run arbitrary commands, but are
+  not a security boundary.
 - **Connections share the provider's access.** A client connected to a
   provider can do whatever that provider's actions allow. A Files provider
   whose `read_file` is `none` lets a connected client read any file the Files
@@ -633,7 +662,17 @@ Both use only standard `org.freedesktop.DBus.Error` errors.
   reason as its own claim. This defence is weak while arguments are opaque
   IDs: "forward `msg:4812`" does not tell the user which message.
 - **Providers are trusted** to classify their actions correctly and to do
-  what their descriptions say.
+  what their descriptions say. Read-only actions can still show secrets that
+  sit in the user's own content, such as a password-reset email.
+- **Shared app IDs.** A terminal, editor, extension host or plugin system
+  that passes its app ID to what it runs shares its connections with all of
+  it.
+- **Assistive technologies**, including voice control, can answer prompts.
+- **Connections outlive reinstalls** and changes of the account signed in to
+  the provider.
+- **One broker per user.** Several sessions of the same user share one
+  broker, and its prompts appear in one of them.
+- **Look-alike characters** in names and values are not marked.
 - **What clients can learn.** Every client can learn which installed
   applications are Verbs providers. Sandboxed clients cannot learn which of
   them are running, except for providers they are connected to.

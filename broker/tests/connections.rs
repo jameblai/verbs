@@ -30,7 +30,7 @@ async fn connecting_asks_the_user_and_reports_the_app_id() {
     assert_eq!((app.as_str(), connected), (MAIL, true));
     assert_eq!(dict_bool(&c.app(MAIL).await, "connected"), Some(true));
     let p = &env.prompter.connection_prompts()[0];
-    assert_eq!(p.reason.as_deref(), Some("To help."));
+    assert_eq!((p.reason.as_deref(), p.provider_app_id.as_str()), (Some("To help."), MAIL));
     let shown: Vec<&str> = p.actions.iter().map(|(_, n)| n.as_str()).collect();
     assert_eq!(shown, ["Search messages", "archive", "Send email", "slow", "fail"]);
 }

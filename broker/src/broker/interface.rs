@@ -6,9 +6,11 @@ use super::{
 use crate::actions::Level;
 use crate::desktop::is_valid_bus_name;
 use crate::json;
+use crate::store::ClientKey;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use tokio_util::sync::CancellationToken;
 use zbus::message::Header;
 use zbus::object_server::{ResponseDispatchNotifier, SignalEmitter};
@@ -53,13 +55,25 @@ fn check_request_id_free(st: &State, sender: &str, request_id: &str) -> fdo::Res
     Ok(())
 }
 
-fn add_request(st: &mut State, sender: &str, request_id: &str, client_app_id: &str, connection_request: bool) -> (u64, CancellationToken) {
+fn add_request(
+    st: &mut State,
+    sender: &str,
+    request_id: &str,
+    client: &ClientKey,
+    connection_request: bool,
+) -> (u64, CancellationToken, Arc<AtomicBool>) {
     st.serial += 1;
     let cancel = CancellationToken::new();
-    let request =
-        OpenRequest { serial: st.serial, client_app_id: client_app_id.to_string(), connection_request, cancel: cancel.clone() };
+    let prompt_open = Arc::new(AtomicBool::new(false));
+    let request = OpenRequest {
+        serial: st.serial,
+        client: client.clone(),
+        connection_request,
+        cancel: cancel.clone(),
+        prompt_open: prompt_open.clone(),
+    };
     st.peers.get_mut(sender).unwrap().requests.insert(request_id.to_string(), request);
-    (st.serial, cancel)
+    (st.serial, cancel, prompt_open)
 }
 
 fn spawn_request(
@@ -145,20 +159,20 @@ impl VerbsInterface {
         let key = i.caller_with_app_id(&sender).await?;
         let reason = reason_option(&options)?;
         string_option(&options, "activation_token")?;
-        let (serial, cancel) = {
+        let (serial, cancel, prompt_open) = {
             let mut st = i.state.lock().unwrap();
             check_request_id_free(&st, &sender, &request_id)?;
-            if Inner::open_requests(&st, &key.app_id, true) >= MAX_OPEN_CONNECTION_REQUESTS {
+            if Inner::open_requests(&st, &key, true) >= MAX_OPEN_CONNECTION_REQUESTS {
                 return Err(fdo::Error::LimitsExceeded("a connection request is already open".into()));
             }
-            if Inner::open_requests(&st, &key.app_id, false) >= MAX_OPEN_REQUESTS {
+            if Inner::open_requests(&st, &key, false) >= MAX_OPEN_REQUESTS {
                 return Err(fdo::Error::LimitsExceeded("too many open requests".into()));
             }
-            add_request(&mut st, &sender, &request_id, &key.app_id, true)
+            add_request(&mut st, &sender, &request_id, &key, true)
         };
         let run = {
             let i = i.clone();
-            async move { i.run_connection(&key, &app_id, reason).await }
+            async move { i.run_connection(&key, &app_id, reason, &prompt_open).await }
         };
         Ok(spawn_request(i, sender, request_id, serial, cancel, run))
     }
@@ -204,7 +218,7 @@ impl VerbsInterface {
         let parsed = json::check_arguments(&arguments);
         let reason = reason_option(&options);
         let token = string_option(&options, "activation_token");
-        let (serial, cancel, target, parsed, reason, token, waiting_slot) = {
+        let (serial, cancel, prompt_open, target, parsed, reason, token, waiting_slot) = {
             let mut st = i.state.lock().unwrap();
             check_request_id_free(&st, &sender, &request_id)?;
             let conn = st.store.get(&key, &app_id).ok_or_else(|| access_denied("not allowed"))?;
@@ -224,22 +238,23 @@ impl VerbsInterface {
             };
             let parsed = parsed.map_err(|e| fdo::Error::InvalidArgs(format!("invalid arguments: {e}")))?;
             let (reason, token) = (reason?, token?);
-            if Inner::open_requests(&st, &key.app_id, false) >= MAX_OPEN_REQUESTS {
+            if Inner::open_requests(&st, &key, false) >= MAX_OPEN_REQUESTS {
                 return Err(fdo::Error::LimitsExceeded("too many open requests".into()));
             }
             let mut waiting_slot = None;
             if target.as_ref().is_some_and(|t| t.action.level == Level::Always) {
-                let p = st.prompts_by_client_app_id.entry(key.app_id.clone()).or_default();
+                let p = st.prompts_by_client.entry(key.clone()).or_default();
                 if p.calls_waiting_for_prompt >= MAX_WAITING_PROMPTS {
                     return Err(fdo::Error::LimitsExceeded("too many calls waiting for a prompt".into()));
                 }
                 p.calls_waiting_for_prompt += 1;
-                waiting_slot = Some(WaitingForPromptSlot { inner: i.clone(), app_id: key.app_id.clone() });
+                waiting_slot =
+                    Some(WaitingForPromptSlot { inner: i.clone(), key: key.clone(), call_denials_when_queued: p.call_denials });
             }
-            let (serial, cancel) = add_request(&mut st, &sender, &request_id, &key.app_id, false);
-            (serial, cancel, target, parsed, reason, token, waiting_slot)
+            let (serial, cancel, prompt_open) = add_request(&mut st, &sender, &request_id, &key, false);
+            (serial, cancel, prompt_open, target, parsed, reason, token, waiting_slot)
         };
-        let call = InvokeCall { key, app_id, action, arguments, parsed, reason, token, serial };
+        let call = InvokeCall { key, app_id, action, arguments, parsed, reason, token, serial, prompt_open };
         let run = {
             let i = i.clone();
             async move { i.run_invoke(call, target, waiting_slot).await }
@@ -251,13 +266,29 @@ impl VerbsInterface {
         let sender = sender_of(&hdr)?;
         let i = self.inner.clone();
         i.caller_with_app_id(&sender).await?;
-        let removed = i.state.lock().unwrap().peers.get_mut(&sender).and_then(|p| p.requests.remove(&request_id));
+        let serial = {
+            let mut st = i.state.lock().unwrap();
+            let Some(r) = st.peers.get_mut(&sender).and_then(|p| p.requests.remove(&request_id)) else {
+                return Ok(ResponseDispatchNotifier::new(()).0);
+            };
+            let serial = (!r.cancel.is_cancelled()).then_some(r.serial);
+            if serial.is_some() {
+                i.cancel_request(&mut st, &r);
+            }
+            st.peers.get_mut(&sender).unwrap().requests.insert(request_id.clone(), r);
+            serial
+        };
         let (reply, sent) = ResponseDispatchNotifier::new(());
-        if let Some(r) = removed {
-            r.cancel.cancel();
+        if let Some(serial) = serial {
             tokio::spawn(async move {
                 sent.await;
                 i.emit_finished(&sender, &request_id, &Outcome::other("cancelled")).await;
+                let mut st = i.state.lock().unwrap();
+                if let Some(p) = st.peers.get_mut(&sender)
+                    && p.requests.get(&request_id).is_some_and(|r| r.serial == serial)
+                {
+                    p.requests.remove(&request_id);
+                }
             });
         }
         Ok(reply)
@@ -296,5 +327,34 @@ impl VerbsInterface {
     #[zbus(property, name = "version")]
     fn version(&self) -> u32 {
         INTERFACE_VERSION
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::{Identity, Kind};
+    use crate::broker::Peer;
+    use crate::store::Store;
+
+    #[test]
+    fn requests_count_toward_the_limits_of_their_client_key_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut st = State {
+            index: Default::default(),
+            store: Store::load(dir.path()),
+            peers: HashMap::new(),
+            providers: HashMap::new(),
+            prompts_by_client: HashMap::new(),
+            serial: 0,
+        };
+        for (unique, kind, set_name) in [(":1.1", Kind::Flatpak, None), (":1.2", Kind::Host, Some("org.example.A".into()))] {
+            let identity = Identity { kind, app_id: "org.example.A".into() };
+            st.peers.insert(unique.into(), Peer { identity, set_name, set_name_allowed: false, requests: HashMap::new() });
+        }
+        let [sandboxed, unsandboxed] = [":1.1", ":1.2"].map(|u| st.peers[u].client());
+        assert_eq!((sandboxed.app_id.as_str(), sandboxed.sandboxed, unsandboxed.sandboxed), ("org.example.A", true, false));
+        add_request(&mut st, ":1.1", "r", &sandboxed, true);
+        assert_eq!([&sandboxed, &unsandboxed].map(|k| Inner::open_requests(&st, k, true)), [1, 0]);
     }
 }

@@ -215,8 +215,9 @@
 
         Called by a provider when its action list has changed. The broker
         fetches the list again. The broker MUST ignore the call unless it
-        comes from a running provider's unique bus name. Callers with an
-        empty app ID may call it.
+        comes from the unique bus name that owns a provider's app ID, whether
+        or not the provider counts as running yet. Callers with an empty app
+        ID may call it.
     -->
     <method name="NotifyActionsChanged"/>
 
