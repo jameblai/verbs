@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
+    <title>Verbs Notes</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./renderer.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Notes</h1>
+      <label><input id="sharing" type="checkbox" /> Enable sharing</label>
+    </header>
+    <p id="status" role="status"></p>
+    <form id="create">
+      <input name="title" placeholder="Title" required />
+      <textarea name="body" placeholder="Text" rows="3"></textarea>
+      <button>Add note</button>
+    </form>
+    <section id="notes"></section>
+    <details>
+      <summary>Trash</summary>
+      <button id="empty-trash">Empty trash</button>
+      <section id="trash"></section>
+    </details>
+  </body>
+</html>
