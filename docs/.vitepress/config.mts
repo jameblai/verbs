@@ -24,6 +24,7 @@ export default withMermaid(
       nav: [
         { text: "Specification", link: "/verbs" },
         { text: "Rationale", link: "/rationale" },
+        { text: "Source", link: "https://git.blair.nz/jamesblair/verbs" },
       ],
       sidebar: [
         { text: "Specification", link: "/verbs" },

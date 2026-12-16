@@ -1,0 +1,8 @@
+.VPHero .text,
+.VPHero .tagline {
+  text-wrap: balance;
+}
+
+.VPFeature .details {
+  text-wrap: pretty;
+}

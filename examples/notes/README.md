@@ -35,10 +35,3 @@ verbs call nz.blair.VerbsNotes empty_trash
 ```
 
 Run `bun run --cwd examples/notes uninstall-desktop` to remove the desktop file.
-
-## Tests
-
-```sh
-bun test            # unit tests
-bun run test:dbus   # integration tests (requires built broker or VERBS_BROKER)
-```

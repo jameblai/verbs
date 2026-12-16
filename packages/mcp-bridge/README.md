@@ -36,10 +36,3 @@ tools.
 For `prompt` actions, the bridge uses MCP form elicitation when supported, and
 otherwise notes in the description to ask the user first. For `always` actions,
 the broker shows a system prompt.
-
-## Tests
-
-```sh
-bun test            # unit tests
-bun run test:dbus   # integration tests (requires built broker or VERBS_BROKER)
-```
