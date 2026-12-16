@@ -19,10 +19,10 @@ fn settings_list(st: &State) -> Vec<SettingsConnection> {
                     .map_or_else(|| name.clone(), |a| a.display_name.clone())
             };
             SettingsConnection {
-                client_name: st.index.display_name(&c.client_app_id),
-                client_app_id: c.client_app_id.clone(),
-                client_sandboxed: c.client_sandboxed,
-                client_icon: st.index.icon(&c.client_app_id),
+                client_name: st.index.display_name(&c.client.app_id),
+                client_app_id: c.client.app_id.clone(),
+                client_sandboxed: c.client.sandboxed,
+                client_icon: st.index.icon(&c.client.app_id),
                 provider_name: st.index.display_name(&c.provider_app_id),
                 provider_app_id: c.provider_app_id.clone(),
                 provider_icon: st.index.icon(&c.provider_app_id),
@@ -108,7 +108,7 @@ impl Inner {
                 r.actions_replaced.notify_waiters();
             }
             Self::settings_changed(&st);
-            Self::peers_of(&st, key)
+            st.peers_of(key)
         };
         self.emit_connection_changed(&dests, app_id, false).await;
     }

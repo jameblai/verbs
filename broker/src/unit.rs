@@ -20,9 +20,6 @@ pub fn app_id_from_unit(unit: &str) -> String {
         .unwrap_or_default()
 }
 
-/// systemd's `cunescape(..., UNESCAPE_RELAX, ...)`: C escapes are decoded,
-/// invalid ones are kept literally. Fails if the result is not UTF-8 or
-/// contains NUL.
 fn cunescape_relax(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(b.len());

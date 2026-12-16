@@ -195,8 +195,8 @@ impl Inner {
             st.store
                 .connections
                 .iter()
-                .filter(|c| c.provider_app_id == name && c.visible(old) != c.visible(new))
-                .flat_map(|c| Self::peers_of(&st, &c.client()))
+                .filter(|c| c.provider_app_id == name && c.usable(old) != c.usable(new))
+                .flat_map(|c| st.peers_of(&c.client))
                 .collect()
         };
         self.emit_actions_changed(&dests, name).await;

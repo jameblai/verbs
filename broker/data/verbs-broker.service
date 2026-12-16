@@ -1,0 +1,7 @@
+[Unit]
+Description=Verbs broker
+
+[Service]
+Type=dbus
+BusName=nz.blair.Verbs
+ExecStart=%h/.local/bin/verbs-broker

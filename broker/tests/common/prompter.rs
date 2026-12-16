@@ -12,6 +12,7 @@ pub struct Recorded {
     pub calls: Vec<(Instant, CallPrompt)>,
     pub connections: Vec<ConnectionPrompt>,
     pub choosers: Vec<ChooserPrompt>,
+    pub not_running: Vec<Instant>,
 }
 
 pub struct ScriptedPrompter {
@@ -66,6 +67,10 @@ impl ScriptedPrompter {
             .collect()
     }
 
+    pub fn not_running_windows(&self) -> Vec<Instant> {
+        self.seen.lock().unwrap().not_running.clone()
+    }
+
     pub fn connection_prompts(&self) -> Vec<ConnectionPrompt> {
         self.seen.lock().unwrap().connections.clone()
     }
@@ -105,7 +110,10 @@ impl Prompter for ScriptedPrompter {
         })
     }
 
-    fn not_running(&self, _: NotRunningPrompt) -> BoxFuture<'_, ()> {
-        Box::pin(async {})
+    fn not_running(&self, _: NotRunningPrompt) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            self.seen.lock().unwrap().not_running.push(Instant::now());
+            self.answer().await != Answer::Unavailable
+        })
     }
 }

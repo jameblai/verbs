@@ -37,13 +37,20 @@ fn push_visible(out: &mut String, c: char) {
     }
 }
 
+/// Whether [`visible`] keeps line feeds as line breaks or escapes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Newlines {
+    Keep,
+    Escape,
+}
+
 /// `text` with Unicode control, format, line and paragraph separator
-/// characters (Cc, Cf, Zl, Zp) shown as `\u{...}` escapes, keeping `\n` when
-/// `keep_newlines` is set.
-pub fn visible(text: &str, keep_newlines: bool) -> String {
+/// characters (Cc, Cf, Zl, Zp) shown as `\u{...}` escapes, except line feeds
+/// with [`Newlines::Keep`].
+pub fn visible(text: &str, newlines: Newlines) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if keep_newlines && c == '\n' {
+        if newlines == Newlines::Keep && c == '\n' {
             out.push(c);
         } else {
             push_visible(&mut out, c);
@@ -55,7 +62,7 @@ pub fn visible(text: &str, keep_newlines: bool) -> String {
 /// `text` escaped with [`visible`] and set apart from the surrounding text
 /// as a Unicode bidirectional isolate, for inserting into a sentence.
 pub fn isolated(text: &str) -> String {
-    format!("\u{2068}{}\u{2069}", visible(text, false))
+    format!("\u{2068}{}\u{2069}", visible(text, Newlines::Escape))
 }
 
 /// `text` cut to at most `max` grapheme clusters, ending with "…" when cut.
@@ -89,23 +96,23 @@ mod tests {
     #[test]
     fn escapes_control_format_and_separator_characters() {
         assert_eq!(
-            visible("a\u{1b}[31m\u{202e}b", false),
+            visible("a\u{1b}[31m\u{202e}b", Newlines::Escape),
             "a\\u{1b}[31m\\u{202e}b"
         );
         assert_eq!(
-            visible("a\u{2028}b\u{2029}\n", true),
-            "a\\u{2028}b\\u{2029}\n"
+            visible("a\u{2028}b\u{2029}\r\n", Newlines::Keep),
+            "a\\u{2028}b\\u{2029}\\u{d}\n"
         );
-        assert_eq!(visible("a\nb", false), "a\\u{a}b");
+        assert_eq!(visible("a\nb", Newlines::Escape), "a\\u{a}b");
         assert_eq!(quoted("t\u{2028}o\""), "\"t\\u{2028}o\\\"\"");
     }
 
     #[test]
     fn visible_is_idempotent() {
         for s in ["a\u{1b}[31m\u{202e}b\n\u{2068}", "\\u{1b}", "plain"] {
-            let once = visible(s, false);
-            assert_eq!(visible(&once, false), once);
-            assert_eq!(visible(&once, true), once);
+            let once = visible(s, Newlines::Escape);
+            assert_eq!(visible(&once, Newlines::Escape), once);
+            assert_eq!(visible(&once, Newlines::Keep), once);
         }
     }
 

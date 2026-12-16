@@ -3,35 +3,28 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ClientKey {
+    #[serde(rename = "client_app_id")]
     pub app_id: String,
+    #[serde(rename = "client_sandboxed")]
     pub sandboxed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredConnection {
-    pub client_app_id: String,
-    pub client_sandboxed: bool,
+    #[serde(flatten)]
+    pub client: ClientKey,
     pub provider_app_id: String,
     pub actions: BTreeMap<String, Level>,
 }
 
 impl StoredConnection {
-    pub fn client(&self) -> ClientKey {
-        ClientKey {
-            app_id: self.client_app_id.clone(),
-            sandboxed: self.client_sandboxed,
-        }
-    }
-
     fn is(&self, client: &ClientKey, provider: &str) -> bool {
-        self.client_app_id == client.app_id
-            && self.client_sandboxed == client.sandboxed
-            && self.provider_app_id == provider
+        &self.client == client && self.provider_app_id == provider
     }
 
-    pub fn visible<'a>(&self, current: &'a [Action]) -> Vec<&'a Action> {
+    pub fn usable<'a>(&self, current: &'a [Action]) -> Vec<&'a Action> {
         current
             .iter()
             .filter(|a| {
@@ -156,8 +149,10 @@ mod tests {
 
     fn approved(levels: &[(&str, &str)]) -> StoredConnection {
         let mut c = StoredConnection {
-            client_app_id: "c.c".into(),
-            client_sandboxed: false,
+            client: ClientKey {
+                app_id: "c.c".into(),
+                sandboxed: false,
+            },
             provider_app_id: "p.p".into(),
             actions: BTreeMap::new(),
         };
@@ -173,7 +168,7 @@ mod tests {
     fn new_actions_wait_for_approval() {
         let c = approved(&[("a", "none")]);
         let now = actions(&[("a", "none"), ("b", "always")]);
-        assert_eq!(names(c.visible(&now)), ["a"]);
+        assert_eq!(names(c.usable(&now)), ["a"]);
         assert_eq!(names(c.pending(&now)), ["b"]);
     }
 
@@ -181,7 +176,7 @@ mod tests {
     fn less_strict_levels_wait_for_approval_and_stricter_ones_apply_at_once() {
         let c = approved(&[("loosened", "always"), ("tightened", "none")]);
         let now = actions(&[("loosened", "prompt"), ("tightened", "always")]);
-        assert_eq!(names(c.visible(&now)), ["tightened"]);
+        assert_eq!(names(c.usable(&now)), ["tightened"]);
         assert_eq!(names(c.pending(&now)), ["loosened"]);
     }
 
@@ -191,7 +186,7 @@ mod tests {
         assert!(c.pending(&[]).is_empty());
         for level in ["prompt", "always"] {
             let back = actions(&[("a", level)]);
-            assert_eq!(names(c.visible(&back)), ["a"]);
+            assert_eq!(names(c.usable(&back)), ["a"]);
             assert!(c.pending(&back).is_empty());
         }
     }
@@ -236,6 +231,36 @@ mod tests {
         assert_eq!(
             (mode(&dir), mode(&dir.join("connections.json"))),
             (0o700, 0o600)
+        );
+    }
+
+    #[test]
+    fn store_files_written_before_still_load() {
+        let d = tempfile::tempdir().unwrap();
+        let written = r#"{
+  "version": 1,
+  "connections": [
+    {
+      "client_app_id": "c.c",
+      "client_sandboxed": true,
+      "provider_app_id": "p.p",
+      "actions": {
+        "a": "prompt"
+      }
+    }
+  ]
+}"#;
+        std::fs::write(d.path().join("connections.json"), written).unwrap();
+        let s = Store::load(d.path());
+        let key = ClientKey {
+            app_id: "c.c".into(),
+            sandboxed: true,
+        };
+        assert_eq!(s.get(&key, "p.p").unwrap().actions["a"], Level::Prompt);
+        s.save().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("connections.json")).unwrap(),
+            written
         );
     }
 

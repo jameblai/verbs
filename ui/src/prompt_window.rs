@@ -5,8 +5,8 @@ use crate::widgets::{
 };
 use gtk::prelude::*;
 use verbs_ui_protocol::{
-    CallPrompt, ChooserPrompt, ConnectionPrompt, NotRunningPrompt, PromptReply, PromptRequest,
-    quoted, says, shortened, visible,
+    CallPrompt, ChooserPrompt, ConnectionPrompt, Newlines, NotRunningPrompt, PromptReply,
+    PromptRequest, quoted, says, shortened, visible,
 };
 
 const WIDTH: i32 = 460;
@@ -61,7 +61,7 @@ fn header(h: Header) -> gtk::Box {
     b.append(&icon);
     b.append(&centred(styled(&h.title, &["verbs-title"])));
     if let Some(id) = &h.app_id {
-        b.append(&centred(app_id(&visible(id, false))));
+        b.append(&centred(app_id(&visible(id, Newlines::Escape))));
     }
     b.append(&centred(dim(&h.explanation)));
     b
@@ -71,9 +71,12 @@ fn name(s: &str) -> String {
     shortened(s, MAX_NAME_CHARS)
 }
 
-/// Starts `body` with the title and explanation when the header shows them
-/// with shortened names.
-fn unshortened(body: &gtk::Box, h: &Header, title: String, explanation: String) {
+fn prepend_full_heading_if_shortened(
+    body: &gtk::Box,
+    h: &Header,
+    title: String,
+    explanation: String,
+) {
     if h.title == title && h.explanation == explanation {
         return;
     }
@@ -109,7 +112,10 @@ fn section(heading: &str, content: &impl IsA<gtk::Widget>) -> gtk::Box {
 
 fn claim(body: &gtk::Box, client_name: &str, reason: &Option<String>) {
     if let Some(r) = reason {
-        body.append(&section(&says(client_name), &quote(&visible(r, true))));
+        body.append(&section(
+            &says(client_name),
+            &quote(&visible(r, Newlines::Keep)),
+        ));
     }
 }
 
@@ -189,9 +195,9 @@ fn chooser(p: &ChooserPrompt) {
         r.append(&app_icon(c.icon.as_deref(), 32));
         let names = column(2);
         names.set_valign(gtk::Align::Center);
-        names.append(&text(&visible(&c.name, false)));
+        names.append(&text(&visible(&c.name, Newlines::Escape)));
         if p.shares_name(c) {
-            names.append(&app_id(&visible(&c.app_id, false)));
+            names.append(&app_id(&visible(&c.app_id, Newlines::Escape)));
         }
         r.append(&names);
         list.append(&r);
@@ -222,7 +228,7 @@ fn chooser(p: &ChooserPrompt) {
         app_id: None,
         explanation: short.explanation(),
     };
-    unshortened(&body, &header, p.question(), p.explanation());
+    prepend_full_heading_if_shortened(&body, &header, p.question(), p.explanation());
     present(header, &body, &cancel, &[&pick], PromptReply::Cancelled);
 }
 
@@ -250,7 +256,7 @@ fn connection(p: &ConnectionPrompt) {
         app_id: Some(p.provider_app_id.clone()),
         explanation: p.explanation().into(),
     };
-    unshortened(&body, &header, p.question(), p.explanation().into());
+    prepend_full_heading_if_shortened(&body, &header, p.question(), p.explanation().into());
     allow_or_deny(header, &body);
 }
 
@@ -267,14 +273,17 @@ fn undeclared_mark(p: &CallPrompt) -> gtk::Box {
 fn call(p: &CallPrompt) {
     let body = column(18);
     if let Some(d) = &p.description {
-        body.append(&section(&p.description_heading(), &text(&visible(d, true))));
+        body.append(&section(
+            &p.description_heading(),
+            &quote(&visible(d, Newlines::Keep)),
+        ));
     }
     if !p.arguments.is_empty() {
         let arguments = column(12);
         for a in &p.arguments {
             let argument = column(2);
             argument.append(&dim(&quoted(&a.name)));
-            let value = text(&visible(&a.value, false));
+            let value = text(&visible(&a.value, Newlines::Escape));
             value.set_margin_start(12);
             argument.append(&value);
             if !a.declared {
@@ -299,7 +308,7 @@ fn call(p: &CallPrompt) {
         app_id: p.provider_app_id.clone(),
         explanation: short.explanation(),
     };
-    unshortened(&body, &header, p.question(), p.explanation());
+    prepend_full_heading_if_shortened(&body, &header, p.question(), p.explanation());
     allow_or_deny(header, &body);
 }
 
@@ -323,6 +332,6 @@ fn not_running(p: &NotRunningPrompt) {
         explanation: short.explanation(),
     };
     let body = column(0);
-    unshortened(&body, &header, p.title(), p.explanation());
+    prepend_full_heading_if_shortened(&body, &header, p.title(), p.explanation());
     present(header, &body, &ok, &[], PromptReply::Closed);
 }

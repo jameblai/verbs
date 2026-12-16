@@ -8,12 +8,13 @@ const USAGE: &str = "\
 Usage: verbs-broker [--prompter gui|tty|fixed:allow|fixed:deny] [--state-dir DIR]
                     [--helper-dir DIR]
 
-  --prompter NAME   How the broker asks the user (default: gui when
-                    WAYLAND_DISPLAY or DISPLAY is set, otherwise tty).
+  --prompter NAME   How the broker asks the user (default: gui).
                     gui          shows prompt windows with verbs-prompter
                     tty          asks on the broker's controlling terminal
-                    fixed:allow  allows every prompt (automated tests only)
-                    fixed:deny   denies every prompt (automated tests only)
+                    fixed:allow  allows every prompt
+                    fixed:deny   denies every prompt
+                    tty and fixed:* are for development and tests only;
+                    they do not meet the spec's requirements for prompts.
   --state-dir DIR   Where connections are stored
                     (default: $XDG_STATE_HOME/verbs, or ~/.local/state/verbs)
   --helper-dir DIR  Where verbs-prompter and verbs-settings are
@@ -32,15 +33,6 @@ fn default_state_dir() -> PathBuf {
     state_home.join("verbs")
 }
 
-fn default_prompter() -> &'static str {
-    let set = |v| std::env::var_os(v).is_some_and(|d| !d.is_empty());
-    if set("WAYLAND_DISPLAY") || set("DISPLAY") {
-        "gui"
-    } else {
-        "tty"
-    }
-}
-
 fn default_helper_dir() -> PathBuf {
     let bin = std::env::current_exe()
         .ok()
@@ -56,7 +48,7 @@ fn default_helper_dir() -> PathBuf {
 
 #[tokio::main]
 async fn main() {
-    let mut prompter_name = default_prompter().to_string();
+    let mut prompter_name = "gui".to_string();
     let mut state_dir = None;
     let mut helper_dir = None;
     let mut args = std::env::args().skip(1);

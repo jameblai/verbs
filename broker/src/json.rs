@@ -1,11 +1,10 @@
 //! A small JSON parser (RFC 8259) that keeps what the broker needs and
 //! serde_json does not give: the raw text of every number, the byte span of
-//! every value, and the checks of spec Section 9.3 (duplicate keys after
-//! unescaping, unpaired surrogate escapes, nesting depth).
+//! every value, and checks for duplicate keys after unescaping, unpaired
+//! surrogate escapes and nesting depth.
 
-pub use verbs_ui_protocol::{quoted, visible};
+pub use verbs_ui_protocol::{Newlines, quoted, visible};
 
-// Spec §9.3 and §10.
 pub const MAX_ARGUMENT_DEPTH: usize = 64;
 pub const MAX_ARGUMENTS_BYTES: usize = 1024 * 1024;
 pub const MAX_RESULT_BYTES: usize = 1024 * 1024;

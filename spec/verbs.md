@@ -512,7 +512,9 @@ For an `always` action, the call prompt shows, as separate parts:
 2. the action's description;
 3. the arguments, as quoted names and values. Unicode control, format and
    line and paragraph separator characters (general categories Cc, Cf, Zl and
-   Zp) are shown as visible escapes in every text the prompt shows, and
+   Zp) are shown as visible escapes in every text the prompt shows, except
+   that line feeds MAY be shown as line breaks inside the description and the
+   client's reason when those are visibly set apart as quoted text, and
    arguments not declared in `inputSchema.properties` are marked as such. The
    broker MAY shorten an argument value longer than 4 KiB, provided it shows
    how many bytes it left out;
@@ -554,7 +556,9 @@ and the broker later sends exactly one `Finished` signal for that request ID:
   most D-Bus libraries drop signals nobody has subscribed to;
 - the broker MUST send `Finished` only to the connection that made the
   request, and `ActionsChanged` and `ConnectionChanged` to every connection
-  of the client concerned, never as broadcasts;
+  of the client concerned that has called a broker method, never as
+  broadcasts; clients that only listen on a connection SHOULD call a broker
+  method on it first, so that it receives these signals;
 - clients MUST ignore these signals unless they come from the current unique
   owner of `nz.blair.Verbs`, because other programs can send signals too.
 

@@ -9,7 +9,7 @@ pub struct ProviderChoice {
     pub icon: Option<String>,
 }
 
-/// Asks which running provider a client should connect to (spec Section 6.1).
+/// Asks which running provider a client should connect to.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChooserPrompt {
     pub client_name: String,
@@ -17,7 +17,7 @@ pub struct ChooserPrompt {
     pub reason: Option<String>,
 }
 
-/// Asks whether a client may connect to a provider (spec Section 8.1).
+/// Asks whether a client may connect to a provider.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConnectionPrompt {
     pub client_name: String,
@@ -45,7 +45,7 @@ pub struct PromptArgument {
     pub declared: bool,
 }
 
-/// Asks whether a client may call an `always` action (spec Section 8.2).
+/// Asks whether a client may call an `always` action.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CallPrompt {
     pub client_name: String,
@@ -61,7 +61,7 @@ pub struct CallPrompt {
     pub reason: Option<String>,
 }
 
-/// Tells the user to open a provider a sandboxed client asked for (spec Section 6.1).
+/// Tells the user to open a provider a sandboxed client asked for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NotRunningPrompt {
     pub client_name: String,

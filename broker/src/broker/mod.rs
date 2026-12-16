@@ -27,7 +27,6 @@ pub const OBJECT_PATH: &str = "/nz/blair/Verbs";
 pub const PROVIDER_INTERFACE: &str = "nz.blair.VerbsProvider1";
 pub const INTERFACE_VERSION: u32 = 1;
 
-// Spec §4.3 and §10.
 pub const LIST_ACTIONS_TIMEOUT: Duration = Duration::from_secs(25);
 pub const MAX_REASON_CHARS: usize = 256;
 pub const MAX_WAITING_PROMPTS: usize = 8;
@@ -45,35 +44,64 @@ pub struct Config {
     pub settings_helper: PathBuf,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    Success = 0,
+    Denied = 1,
+    Ended = 2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reason {
+    Cancelled,
+    Failed,
+    NotRunning,
+    PromptUnavailable,
+}
+
+impl Reason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Reason::Cancelled => "cancelled",
+            Reason::Failed => "failed",
+            Reason::NotRunning => "not_running",
+            Reason::PromptUnavailable => "prompt_unavailable",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Outcome {
-    status: u32,
+    status: Status,
     results: Vec<(&'static str, String)>,
 }
 
 impl Outcome {
-    fn success(key: &'static str, v: String) -> Outcome {
+    fn success(key: &'static str, value: String) -> Outcome {
         Outcome {
-            status: 0,
-            results: vec![(key, v)],
+            status: Status::Success,
+            results: vec![(key, value)],
         }
     }
     fn denied() -> Outcome {
         Outcome {
-            status: 1,
+            status: Status::Denied,
             results: vec![],
         }
     }
-    fn other(reason: &str) -> Outcome {
+    fn ended(reason: Reason) -> Outcome {
         Outcome {
-            status: 2,
-            results: vec![("reason", reason.to_string())],
+            status: Status::Ended,
+            results: vec![("reason", reason.as_str().into())],
         }
     }
-    fn failed(msg: &str) -> Outcome {
+    fn failed(message: &str) -> Outcome {
         Outcome {
-            status: 2,
-            results: vec![("reason", "failed".into()), ("error_message", msg.into())],
+            status: Status::Ended,
+            results: vec![
+                ("reason", Reason::Failed.as_str().into()),
+                ("error_message", message.into()),
+            ],
         }
     }
 }
@@ -100,12 +128,38 @@ impl Peer {
     }
 }
 
-struct OpenRequest {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RequestKind {
+    Connection,
+    Invoke,
+}
+
+#[derive(Clone)]
+struct RequestHandle {
     serial: u64,
-    client: ClientKey,
-    connection_request: bool,
     cancel: CancellationToken,
     prompt_open: Arc<AtomicBool>,
+}
+
+struct OpenRequest {
+    client: ClientKey,
+    kind: RequestKind,
+    handle: RequestHandle,
+}
+
+struct PromptOpen<'a>(&'a AtomicBool);
+
+impl PromptOpen<'_> {
+    fn new(flag: &AtomicBool) -> PromptOpen<'_> {
+        flag.store(true, Ordering::SeqCst);
+        PromptOpen(flag)
+    }
+}
+
+impl Drop for PromptOpen<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 struct RunningProvider {
@@ -141,7 +195,6 @@ struct State {
     store: Store,
     peers: HashMap<String, Peer>,
     providers: HashMap<String, RunningProvider>,
-    /// Each provider's last action list, kept after it exits.
     last_actions: HashMap<String, Arc<Vec<Action>>>,
     prompts_by_client: HashMap<ClientKey, ClientPrompts>,
     serial: u64,
@@ -151,6 +204,21 @@ struct State {
 impl State {
     fn running(&self, app_id: &str) -> Option<&RunningProvider> {
         self.providers.get(app_id).filter(|r| r.listed)
+    }
+
+    fn peers_of(&self, client: &ClientKey) -> Vec<String> {
+        self.peers
+            .iter()
+            .filter(|(_, peer)| &peer.client() == client)
+            .map(|(unique, _)| unique.clone())
+            .collect()
+    }
+
+    fn open_requests<'a>(&'a self, client: &'a ClientKey) -> impl Iterator<Item = &'a OpenRequest> {
+        self.peers
+            .values()
+            .flat_map(|peer| peer.requests.values())
+            .filter(move |r| &r.client == client)
     }
 }
 
@@ -283,14 +351,6 @@ impl Inner {
         Ok(key)
     }
 
-    fn peers_of(st: &State, key: &ClientKey) -> Vec<String> {
-        st.peers
-            .iter()
-            .filter(|(_, p)| &p.client() == key)
-            .map(|(u, _)| u.clone())
-            .collect()
-    }
-
     fn emitter_to(&self, dest: &str) -> Option<SignalEmitter<'static>> {
         let dest = BusName::try_from(dest.to_string()).ok()?;
         Some(
@@ -301,7 +361,7 @@ impl Inner {
     }
 
     async fn emit_finished(&self, dest: &str, request_id: &str, outcome: &Outcome) {
-        let Some(e) = self.emitter_to(dest) else {
+        let Some(emitter) = self.emitter_to(dest) else {
             return;
         };
         let results: HashMap<&str, zbus::zvariant::Value<'_>> = outcome
@@ -309,7 +369,8 @@ impl Inner {
             .iter()
             .map(|(k, v)| (*k, v.as_str().into()))
             .collect();
-        let _ = VerbsInterface::finished(&e, request_id, outcome.status, results).await;
+        let _ =
+            VerbsInterface::finished(&emitter, request_id, outcome.status as u32, results).await;
     }
 
     async fn emit_actions_changed(&self, dests: &[String], app_id: &str) {
@@ -328,12 +389,12 @@ impl Inner {
         let still_open = {
             let mut st = self.state.lock().unwrap();
             match st.peers.get_mut(sender) {
-                Some(p)
-                    if p.requests
-                        .get(request_id)
-                        .is_some_and(|r| r.serial == serial && !r.cancel.is_cancelled()) =>
+                Some(peer)
+                    if peer.requests.get(request_id).is_some_and(|r| {
+                        r.handle.serial == serial && !r.handle.cancel.is_cancelled()
+                    }) =>
                 {
-                    p.requests.remove(request_id);
+                    peer.requests.remove(request_id);
                     true
                 }
                 _ => false,
@@ -344,27 +405,19 @@ impl Inner {
         }
     }
 
-    fn open_requests(st: &State, client: &ClientKey, connection_requests_only: bool) -> usize {
-        st.peers
-            .values()
-            .flat_map(|p| p.requests.values())
-            .filter(|r| &r.client == client && (!connection_requests_only || r.connection_request))
-            .count()
-    }
-
     fn peer_left(&self, unique: &str) {
         let mut st = self.state.lock().unwrap();
-        let Some(p) = st.peers.remove(unique) else {
+        let Some(peer) = st.peers.remove(unique) else {
             return;
         };
-        for r in p.requests.values() {
+        for r in peer.requests.values() {
             self.withdraw_request(&mut st, r);
         }
     }
 
     fn withdraw_request(&self, st: &mut State, r: &OpenRequest) {
-        r.cancel.cancel();
-        if r.prompt_open.load(Ordering::SeqCst) {
+        r.handle.cancel.cancel();
+        if r.handle.prompt_open.load(Ordering::SeqCst) {
             self.start_denial_cooldown_locked(st, &r.client);
         }
     }
@@ -391,18 +444,5 @@ impl Inner {
             .entry(client.clone())
             .or_default()
             .denial_cooldown_until = Some(Instant::now() + self.cfg.deny_cooldown);
-    }
-
-    fn display_name(&self, app_id: &str) -> String {
-        self.state.lock().unwrap().index.display_name(app_id)
-    }
-
-    fn app_id_if_name_shared(&self, app_id: &str) -> Option<String> {
-        let shared = self.state.lock().unwrap().index.shares_name(app_id);
-        shared.then(|| app_id.to_string())
-    }
-
-    fn icon(&self, app_id: &str) -> Option<String> {
-        self.state.lock().unwrap().index.icon(app_id)
     }
 }

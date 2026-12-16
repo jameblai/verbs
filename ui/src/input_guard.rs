@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// How long a prompt ignores input after it is shown or gains focus (spec Section 8).
+/// How long a prompt ignores input after it is shown or gains focus.
 pub const IGNORE_INPUT_FOR: Duration = Duration::from_millis(500);
 
 /// When a window accepts input: never while it is inactive, and only
@@ -15,10 +15,11 @@ pub struct InputGuard {
 }
 
 impl InputGuard {
-    /// The guard after the window became active (or inactive) at `now`.
-    pub fn activated(active: bool, now: Instant) -> InputGuard {
+    /// The guard after the window became active at `now`. An inactive
+    /// window's guard is [`InputGuard::default`].
+    pub fn active_since(now: Instant) -> InputGuard {
         InputGuard {
-            accept_from: active.then(|| now + IGNORE_INPUT_FOR),
+            accept_from: Some(now + IGNORE_INPUT_FOR),
         }
     }
 
@@ -62,9 +63,11 @@ pub fn guard_input(window: &gtk::Window, inputs: Vec<gtk::Widget>, focus: &gtk::
     });
     guarded.refresh();
     window.connect_is_active_notify(move |w| {
-        guarded
-            .guard
-            .set(InputGuard::activated(w.is_active(), Instant::now()));
+        guarded.guard.set(if w.is_active() {
+            InputGuard::active_since(Instant::now())
+        } else {
+            InputGuard::default()
+        });
         guarded.refresh();
     });
 }
@@ -77,15 +80,14 @@ mod tests {
     fn ignores_input_while_inactive_and_just_after_each_activation() {
         let t = Instant::now();
         assert_eq!(InputGuard::default().wait(t), None);
-        assert_eq!(InputGuard::activated(false, t).wait(t), None);
-        let active = InputGuard::activated(true, t);
+        let active = InputGuard::active_since(t);
         assert_eq!(active.wait(t), Some(IGNORE_INPUT_FOR));
         assert_eq!(
             active.wait(t + Duration::from_millis(499)),
             Some(Duration::from_millis(1))
         );
         assert_eq!(active.wait(t + IGNORE_INPUT_FOR), Some(Duration::ZERO));
-        let again = InputGuard::activated(true, t + Duration::from_secs(5));
+        let again = InputGuard::active_since(t + Duration::from_secs(5));
         assert_eq!(
             again.wait(t + Duration::from_secs(5)),
             Some(IGNORE_INPUT_FOR)

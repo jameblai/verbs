@@ -8,7 +8,7 @@ mod prompts;
 mod settings;
 mod texts;
 
-pub use escape::{isolated, quoted, shortened, visible};
+pub use escape::{Newlines, isolated, quoted, shortened, visible};
 pub use level::Level;
 pub use prompts::{
     CallPrompt, ChooserPrompt, ConnectionPrompt, NotRunningPrompt, PromptArgument, PromptReply,

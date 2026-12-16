@@ -6,7 +6,7 @@ use crate::widgets::{
 use gtk::glib;
 use gtk::prelude::*;
 use verbs_ui_protocol::{
-    SettingsConnection, SettingsRequest, SettingsUpdate, isolated, level_groups, visible,
+    Newlines, SettingsConnection, SettingsRequest, SettingsUpdate, isolated, level_groups, visible,
 };
 
 const SHOWN_ACTIONS_PER_LEVEL: usize = 10;
@@ -47,9 +47,9 @@ fn connection_row(c: &SettingsConnection) -> gtk::Box {
     r.append(&icon);
     let body = column(4);
     body.set_hexpand(true);
-    let provider = visible(&c.provider_name, false);
+    let provider = visible(&c.provider_name, Newlines::Escape);
     body.append(&styled(&provider, &["verbs-heading"]));
-    body.append(&app_id(&visible(&c.provider_app_id, false)));
+    body.append(&app_id(&visible(&c.provider_app_id, Newlines::Escape)));
     for g in level_groups(&c.client_name, &c.provider_name, &c.actions) {
         let heading = dim(&g.heading);
         heading.set_margin_top(6);

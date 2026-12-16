@@ -1,4 +1,4 @@
-//! Caller identity (spec Section 3), following xdg-desktop-portal's
+//! Caller identity, following xdg-desktop-portal's
 //! `xdp_app_info_new`: Flatpak, then Snap, then Linyaps, then the host.
 
 use crate::desktop::{DesktopIndex, Paths, keyfile_entries};
@@ -104,9 +104,6 @@ fn is_fuse(_: &Path) -> bool {
     false
 }
 
-/// Reads `<proc>/root/<file>` like xdg-desktop-portal: a root that cannot be
-/// opened because it is on FUSE means "not this kind"; ENOENT for the file
-/// means "not this kind"; other errors are errors.
 fn read_in_root(proc_dir: &Path, file: &str) -> io::Result<Option<String>> {
     let root = proc_dir.join("root");
     if let Err(e) = std::fs::read_dir(&root) {

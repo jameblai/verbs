@@ -88,9 +88,12 @@ impl Prompter for GuiPrompter {
         Box::pin(self.allow_or_deny(PromptRequest::Call(p), None))
     }
 
-    fn not_running(&self, p: NotRunningPrompt) -> BoxFuture<'_, ()> {
+    fn not_running(&self, p: NotRunningPrompt) -> BoxFuture<'_, bool> {
         Box::pin(async move {
-            self.ask(PromptRequest::NotRunning(p), None).await;
+            matches!(
+                self.ask(PromptRequest::NotRunning(p), None).await,
+                Some(PromptReply::Closed)
+            )
         })
     }
 }

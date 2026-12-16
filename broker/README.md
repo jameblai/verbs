@@ -21,13 +21,17 @@ on Fedora).
 ## Running
 
 ```sh
-verbs-broker [--prompter gui|tty] [--helper-dir DIR] [--state-dir DIR]
+verbs-broker [--prompter gui|tty|fixed:allow|fixed:deny] [--helper-dir DIR]
+             [--state-dir DIR]
 ```
 
-- `--prompter gui` shows prompts in windows drawn by `verbs-prompter`.
-  `--prompter tty` asks on the broker's controlling terminal instead. The
-  default is `gui` when `WAYLAND_DISPLAY` or `DISPLAY` is set, and `tty`
-  otherwise.
+- `--prompter gui`, the default, shows prompts in windows drawn by
+  `verbs-prompter`. Without a display the windows cannot be shown, so
+  requests that need a prompt end with `prompt_unavailable`.
+- `--prompter tty` asks on the broker's controlling terminal, and
+  `--prompter fixed:allow` and `fixed:deny` answer every prompt without
+  asking. They are for development and tests only and do not meet the spec's
+  requirements for prompts.
 - `--helper-dir DIR` is where `verbs-prompter` and `verbs-settings` are. By
   default the broker uses its own directory if `verbs-prompter` is there, and
   otherwise `../libexec/verbs` relative to its own executable.
@@ -49,16 +53,18 @@ install -Dm755 target/release/verbs-prompter "$prefix/libexec/verbs/verbs-prompt
 install -Dm755 target/release/verbs-settings "$prefix/libexec/verbs/verbs-settings"
 install -Dm644 broker/data/nz.blair.VerbsSettings.desktop \
   "$prefix/share/applications/nz.blair.VerbsSettings.desktop"
+install -Dm644 broker/data/verbs-broker.service \
+  ~/.config/systemd/user/verbs-broker.service
 install -Dm644 broker/data/nz.blair.Verbs.service \
-  "$prefix/share/dbus-1/services/nz.blair.Verbs.service"
+  ~/.local/share/dbus-1/services/nz.blair.Verbs.service
+systemctl --user daemon-reload
 ```
 
 With this layout the broker finds its helpers in `libexec/verbs/` without
 `--helper-dir`.
 
-`nz.blair.Verbs.service` lets the session bus start the broker the first time
-a client calls it. Its `Exec` line must be an absolute path, so edit it to
-point at the installed `verbs-broker` for the prefix you used, for example
-`Exec=/home/alice/.local/bin/verbs-broker`. The session bus reads
-`~/.local/share/dbus-1/services/`; for another prefix, put the file in a
-`dbus-1/services` directory under one of `$XDG_DATA_DIRS`.
+The session bus starts the broker the first time a client calls it:
+`nz.blair.Verbs.service` hands the start to the systemd user unit
+`verbs-broker.service`, which runs `~/.local/bin/verbs-broker`. For another
+prefix, edit the unit's `ExecStart` line. The unit can also go in
+`~/.local/share/systemd/user/`.

@@ -1,3 +1,4 @@
 [D-BUS Service]
 Name=nz.blair.Verbs
-Exec=/home/USER/.local/bin/verbs-broker
+Exec=/bin/false
+SystemdService=verbs-broker.service

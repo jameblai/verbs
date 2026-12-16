@@ -264,9 +264,9 @@
         ActionsChanged:
         @app_id: App ID of the provider.
 
-        Sent to every connection of each connected client, never as a
-        broadcast, when the
-        actions it can see from the provider have changed.
+        Sent to every connection of each connected client that has called a
+        broker method, never as a broadcast, when the actions it can see from
+        the provider have changed.
     -->
     <signal name="ActionsChanged">
       <arg type="s" name="app_id"/>
@@ -277,9 +277,9 @@
         @app_id: App ID of the provider.
         @connected: Whether the client is now connected.
 
-        Sent to every connection of the client, never as a broadcast, when
-        its connection is
-        created or revoked.
+        Sent to every connection of the client that has called a broker
+        method, never as a broadcast, when its connection is created or
+        revoked.
     -->
     <signal name="ConnectionChanged">
       <arg type="s" name="app_id"/>

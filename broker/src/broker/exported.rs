@@ -5,13 +5,8 @@ use zbus::object_server::{DispatchResult2, Interface, SignalEmitter};
 use zbus::zvariant::{OwnedValue, Value};
 use zbus::{Connection, Message, ObjectServer, fdo};
 
-/// Exports [`VerbsInterface`] with corrected introspection.
-///
-/// `RequestConnection`, `Invoke` and `Cancel` return a
-/// `ResponseDispatchNotifier` so that `Finished` is only sent after the
-/// method reply (spec Section 9.1). The `interface` macro lists that return
-/// value as an output argument with an empty signature; this wrapper drops
-/// it, so the introspection data matches spec/dbus/nz.blair.Verbs1.xml.
+// zbus's `interface` macro introspects a `ResponseDispatchNotifier` return
+// value as an output argument with an empty signature.
 pub(super) struct ExportedVerbs(pub(super) VerbsInterface);
 
 #[async_trait::async_trait]

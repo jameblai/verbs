@@ -1,6 +1,6 @@
 use crate::{
-    CallPrompt, ChooserPrompt, ConnectionPrompt, Level, NotRunningPrompt, ProviderChoice, isolated,
-    visible,
+    CallPrompt, ChooserPrompt, ConnectionPrompt, Level, Newlines, NotRunningPrompt, ProviderChoice,
+    isolated, visible,
 };
 
 impl ChooserPrompt {
@@ -150,7 +150,7 @@ pub fn level_groups(client: &str, provider: &str, actions: &[(Level, String)]) -
         names: actions
             .iter()
             .filter(|(l, _)| *l == level)
-            .map(|(_, n)| visible(n, false))
+            .map(|(_, n)| visible(n, Newlines::Escape))
             .collect(),
     })
     .filter(|g| !g.names.is_empty())

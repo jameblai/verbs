@@ -279,6 +279,33 @@ async fn connection_changed_goes_to_every_connection_of_the_client_only() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn connection_changed_reaches_a_connection_whose_only_call_was_list_apps() {
+    let _bus = bus_name_lock().await;
+    let mut env = Env::new(Answer::Allow);
+    env.add_desktop_file(ASSISTANT, "Assistant", false);
+    env.see_own_process_as_host_unit(ASSISTANT);
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.start().await;
+    let _mail = start_provider(MAIL, MAIL_ACTIONS).await;
+    wait_until_running(MAIL, true).await;
+    let mut listener = Client::new().await;
+    listener.list_apps().await.unwrap();
+    let mut other = Client::new().await;
+    other.request_connection("c", MAIL, None).await.unwrap();
+    assert_eq!(other.finished("c").await.0, 0);
+    other.disconnect(MAIL).await.unwrap();
+    for expected in [true, false] {
+        let (app, connected): (String, bool) = listener
+            .next_signal("ConnectionChanged")
+            .await
+            .body()
+            .deserialize()
+            .unwrap();
+        assert_eq!((app.as_str(), connected), (MAIL, expected));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn actions_changed_goes_to_every_connection_of_connected_clients_only() {
     let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;

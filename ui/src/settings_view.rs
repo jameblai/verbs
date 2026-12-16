@@ -1,4 +1,4 @@
-use verbs_ui_protocol::{SettingsConnection, name_order, visible};
+use verbs_ui_protocol::{Newlines, SettingsConnection, name_order, visible};
 
 /// The connections of one client, as the settings window lists them.
 #[derive(Debug, PartialEq)]
@@ -30,8 +30,8 @@ pub fn by_client(list: &[SettingsConnection]) -> Vec<ClientGroup<'_>> {
         match groups.last_mut() {
             Some(g) if same_client(g.connections[0], c) => g.connections.push(c),
             _ => groups.push(ClientGroup {
-                name: visible(&c.client_name, false),
-                app_id: visible(&c.client_app_id, false),
+                name: visible(&c.client_name, Newlines::Escape),
+                app_id: visible(&c.client_app_id, Newlines::Escape),
                 connections: vec![c],
             }),
         }

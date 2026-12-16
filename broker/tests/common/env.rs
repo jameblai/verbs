@@ -13,6 +13,7 @@ pub struct Env {
     pub deny_cooldown: Duration,
     /// Prompt with the `verbs-prompter` in [`Env::bin_dir`] instead of [`Env::prompter`].
     pub gui: bool,
+    pub proc_root: PathBuf,
     pub broker: Option<Broker>,
 }
 
@@ -27,6 +28,7 @@ impl Env {
             prompter: ScriptedPrompter::new(answer),
             deny_cooldown: Duration::ZERO,
             gui: false,
+            proc_root: "/proc".into(),
             broker: None,
         }
     }
@@ -36,8 +38,34 @@ impl Env {
             data_home: self.dir.path().join("data"),
             data_dirs: vec![],
             flatpak_installations: vec![self.dir.path().join("flatpak")],
-            proc_root: "/proc".into(),
+            proc_root: self.proc_root.clone(),
         }
+    }
+
+    fn own_process_dir(&self) -> PathBuf {
+        self.dir
+            .path()
+            .join("proc")
+            .join(std::process::id().to_string())
+    }
+
+    pub fn see_own_process_as_host_unit(&mut self, unit_app_id: &str) {
+        let dir = self.own_process_dir();
+        std::fs::create_dir_all(dir.join("root")).unwrap();
+        std::fs::write(
+            dir.join("cgroup"),
+            format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-gnome-{unit_app_id}-1.scope\n"),
+        )
+        .unwrap();
+        self.proc_root = self.dir.path().join("proc");
+    }
+
+    pub fn see_new_connections_as_flatpak(&self, app_id: &str) {
+        std::fs::write(
+            self.own_process_dir().join("root/.flatpak-info"),
+            format!("[Application]\nname={app_id}\n"),
+        )
+        .unwrap();
     }
 
     pub fn state_dir(&self) -> PathBuf {

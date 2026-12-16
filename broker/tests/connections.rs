@@ -4,6 +4,8 @@ use common::*;
 use std::time::Duration;
 use verbs_broker::prompt::Answer;
 
+const FILES: &str = "org.example.Files";
+
 const CHANGED_LEVELS: &str = r#"[{"name":"search","inputSchema":{"type":"object"},"confirmation":"always"},
     {"name":"send","inputSchema":{"type":"object"},"confirmation":"none"},
     {"name":"new","inputSchema":{"type":"object"},"confirmation":"none"}]"#;
@@ -127,6 +129,90 @@ async fn connecting_to_a_provider_that_is_not_running_ends_with_not_running() {
         reason(&c.finished("c").await.1).as_deref(),
         Some("not_running")
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sandboxed_client_gets_prompt_unavailable_when_no_window_can_be_shown() {
+    let _bus = bus_name_lock().await;
+    let mut env = Env::new(Answer::Unavailable);
+    env.see_own_process_as_host_unit("org.example.Unlisted");
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.add_desktop_file(FILES, "Files", true);
+    env.start().await;
+    let _mail = start_provider(MAIL, MAIL_ACTIONS).await;
+    wait_until_running(MAIL, true).await;
+    env.see_new_connections_as_flatpak(ASSISTANT);
+    let mut c = Client::new().await;
+    for (id, app_id) in [("running", MAIL), ("not-running", FILES)] {
+        c.request_connection(id, app_id, None).await.unwrap();
+        let (status, results) = c.finished(id).await;
+        assert_eq!(
+            (status, reason(&results).as_deref()),
+            (2, Some("prompt_unavailable")),
+            "{app_id}"
+        );
+    }
+    assert_eq!(env.prompter.connection_prompts().len(), 1);
+    assert_eq!(env.prompter.not_running_windows().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sandboxed_client_gets_not_running_once_the_user_closes_the_window() {
+    let _bus = bus_name_lock().await;
+    let mut env = Env::new(Answer::Allow);
+    env.see_own_process_as_host_unit("org.example.Unlisted");
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.see_new_connections_as_flatpak(ASSISTANT);
+    env.start().await;
+    env.prompter.hold();
+    let mut c = Client::new().await;
+    c.request_connection("c", MAIL, None).await.unwrap();
+    wait_for("the not-running window", || async {
+        env.prompter.open_prompts() == 1
+    })
+    .await;
+    assert!(!c.got_finished("c", Duration::from_millis(300)).await);
+    env.prompter.release();
+    assert_eq!(
+        reason(&c.finished("c").await.1).as_deref(),
+        Some("not_running")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn withdrawn_not_running_windows_are_rate_limited() {
+    let _bus = bus_name_lock().await;
+    let cooldown = Duration::from_millis(400);
+    let mut env = Env::new(Answer::Allow);
+    env.deny_cooldown = cooldown;
+    env.see_own_process_as_host_unit("org.example.Unlisted");
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.see_new_connections_as_flatpak(ASSISTANT);
+    env.start().await;
+    env.prompter.hold();
+    let mut c = Client::new().await;
+    for i in 0..3 {
+        let id = format!("r{i}");
+        c.request_connection(&id, MAIL, None).await.unwrap();
+        wait_for("the not-running window", || async {
+            env.prompter.open_prompts() == 1
+        })
+        .await;
+        c.cancel(&id).await.unwrap();
+        assert_eq!(
+            reason(&c.finished(&id).await.1).as_deref(),
+            Some("cancelled")
+        );
+        wait_for("the window to close", || async {
+            env.prompter.open_prompts() == 0
+        })
+        .await;
+    }
+    let shown = env.prompter.not_running_windows();
+    assert_eq!(shown.len(), 3);
+    for pair in shown.windows(2) {
+        assert!(pair[1] - pair[0] >= cooldown, "{:?}", pair[1] - pair[0]);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

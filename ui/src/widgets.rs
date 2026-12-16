@@ -14,8 +14,6 @@ const CSS: &str = "
 .verbs-quote { border-left: 3px solid alpha(currentColor, 0.3); padding: 2px 0 2px 10px; margin-left: 2px; }
 ";
 
-/// Loads the windows' style and lays them out left to right, as their
-/// English text reads.
 pub fn load_css() {
     gtk::Widget::set_default_direction(gtk::TextDirection::Ltr);
     let provider = gtk::CssProvider::new();
@@ -122,9 +120,6 @@ fn fallback_icon(theme: Option<gtk::IconTheme>, size: i32) -> gtk::Image {
     gtk::Image::from_paintable(icon.as_ref())
 }
 
-/// The icon named by a desktop file's `Icon` key: a theme icon name or an
-/// absolute path, or [`FALLBACK_ICON`] when it cannot be found. An image
-/// file keeps its shape, up to three times as wide as high.
 pub fn app_icon(icon: Option<&str>, size: i32) -> gtk::Widget {
     let path = icon.filter(|i| i.starts_with('/'));
     if let Some(picture) = path.and_then(|p| image_file(p, size)) {

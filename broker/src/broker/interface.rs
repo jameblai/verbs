@@ -1,11 +1,12 @@
 use super::requests::{InvokeCall, InvokeTarget, WaitingForPromptSlot};
 use super::{
     INTERFACE_VERSION, Inner, MAX_OPEN_CONNECTION_REQUESTS, MAX_OPEN_REQUESTS, MAX_REASON_CHARS,
-    MAX_WAITING_PROMPTS, OpenRequest, Outcome, State, access_denied,
+    MAX_WAITING_PROMPTS, OpenRequest, Outcome, Reason, RequestHandle, RequestKind, State,
+    access_denied,
 };
 use crate::actions::Level;
 use crate::desktop::is_valid_bus_name;
-use crate::json;
+use crate::json::{self, Node};
 use crate::store::ClientKey;
 use std::collections::HashMap;
 use std::future::Future;
@@ -40,30 +41,20 @@ fn string_option(options: &Options, key: &str) -> fdo::Result<Option<String>> {
 }
 
 fn reason_option(options: &Options) -> fdo::Result<Option<String>> {
-    let r = string_option(options, "reason")?;
-    if r.as_ref()
+    let reason = string_option(options, "reason")?;
+    if reason
+        .as_ref()
         .is_some_and(|r| r.chars().count() > MAX_REASON_CHARS)
     {
-        return Err(fdo::Error::InvalidArgs(
-            "reason is longer than 256 characters".into(),
-        ));
+        return Err(fdo::Error::InvalidArgs(format!(
+            "reason is longer than {MAX_REASON_CHARS} characters"
+        )));
     }
-    Ok(r)
+    Ok(reason)
 }
 
-fn ov<'a>(v: impl Into<Value<'a>>) -> OwnedValue {
+fn owned_value<'a>(v: impl Into<Value<'a>>) -> OwnedValue {
     v.into().try_to_owned().expect("plain values convert")
-}
-
-fn check_request_id_free(st: &State, sender: &str, request_id: &str) -> fdo::Result<()> {
-    let peer = st
-        .peers
-        .get(sender)
-        .ok_or_else(|| access_denied("unknown caller"))?;
-    if peer.requests.contains_key(request_id) {
-        return Err(fdo::Error::InvalidArgs("request ID already in use".into()));
-    }
-    Ok(())
 }
 
 fn add_request(
@@ -71,56 +62,103 @@ fn add_request(
     sender: &str,
     request_id: &str,
     client: &ClientKey,
-    connection_request: bool,
-) -> (u64, CancellationToken, Arc<AtomicBool>) {
+    kind: RequestKind,
+) -> RequestHandle {
     st.serial += 1;
-    let cancel = CancellationToken::new();
-    let prompt_open = Arc::new(AtomicBool::new(false));
-    let request = OpenRequest {
+    let handle = RequestHandle {
         serial: st.serial,
+        cancel: CancellationToken::new(),
+        prompt_open: Arc::new(AtomicBool::new(false)),
+    };
+    let request = OpenRequest {
         client: client.clone(),
-        connection_request,
-        cancel: cancel.clone(),
-        prompt_open: prompt_open.clone(),
+        kind,
+        handle: handle.clone(),
     };
     st.peers
         .get_mut(sender)
         .unwrap()
         .requests
         .insert(request_id.to_string(), request);
-    (st.serial, cancel, prompt_open)
+    handle
 }
 
-fn spawn_request(
-    inner: Arc<Inner>,
+fn start_request<T, Run>(
+    inner: &Arc<Inner>,
     sender: String,
     request_id: String,
-    serial: u64,
-    cancel: CancellationToken,
-    outcome: impl Future<Output = Outcome> + Send + 'static,
-) -> ResponseDispatchNotifier<()> {
+    client: &ClientKey,
+    kind: RequestKind,
+    prepare: impl FnOnce(&mut State) -> fdo::Result<T>,
+    run: impl FnOnce(T, RequestHandle) -> Run,
+) -> fdo::Result<ResponseDispatchNotifier<()>>
+where
+    Run: Future<Output = Outcome> + Send + 'static,
+{
+    let (prepared, request) = {
+        let mut st = inner.state.lock().unwrap();
+        let peer = st
+            .peers
+            .get(&sender)
+            .ok_or_else(|| access_denied("unknown caller"))?;
+        if peer.requests.contains_key(&request_id) {
+            return Err(fdo::Error::InvalidArgs("request ID already in use".into()));
+        }
+        let open = |kind_only: Option<RequestKind>| {
+            st.open_requests(client)
+                .filter(|r| kind_only.is_none_or(|k| r.kind == k))
+                .count()
+        };
+        if kind == RequestKind::Connection
+            && open(Some(RequestKind::Connection)) >= MAX_OPEN_CONNECTION_REQUESTS
+        {
+            return Err(fdo::Error::LimitsExceeded(
+                "a connection request is already open".into(),
+            ));
+        }
+        if open(None) >= MAX_OPEN_REQUESTS {
+            return Err(fdo::Error::LimitsExceeded("too many open requests".into()));
+        }
+        let prepared = prepare(&mut st)?;
+        (
+            prepared,
+            add_request(&mut st, &sender, &request_id, client, kind),
+        )
+    };
+    let cancel = request.cancel.clone();
+    let serial = request.serial;
+    let outcome = run(prepared, request);
+    let inner = inner.clone();
     let (reply, sent) = ResponseDispatchNotifier::new(());
     tokio::spawn(async move {
         sent.await;
         let outcome = tokio::select! {
             biased;
             _ = cancel.cancelled() => return,
-            o = outcome => o,
+            outcome = outcome => outcome,
         };
         inner
             .finish_if_open(&sender, &request_id, serial, outcome)
             .await;
     });
-    reply
+    Ok(reply)
+}
+
+struct PreparedInvoke {
+    target: Option<InvokeTarget>,
+    parsed: Node,
+    reason: Option<String>,
+    activation_token: Option<String>,
+    waiting_slot: Option<WaitingForPromptSlot>,
 }
 
 #[interface(name = "nz.blair.Verbs1")]
 impl VerbsInterface {
     async fn set_name(&self, #[zbus(header)] hdr: Header<'_>, app_id: String) -> fdo::Result<()> {
         let sender = sender_of(&hdr)?;
-        let i = &self.inner;
-        i.ensure_peer(&sender).await;
-        let mut st = i.state.lock().unwrap();
+        let inner = &self.inner;
+        inner.ensure_peer(&sender).await;
+        let mut st = inner.state.lock().unwrap();
         let peer = st
             .peers
             .get_mut(&sender)
@@ -133,7 +171,7 @@ impl VerbsInterface {
                 "SetName must be the first method, called at most once",
             ));
         }
-        if !is_valid_bus_name(&app_id) || i.cfg.paths.is_installed_flatpak(&app_id) {
+        if !is_valid_bus_name(&app_id) || inner.cfg.paths.is_installed_flatpak(&app_id) {
             return Err(fdo::Error::InvalidArgs(
                 "not a valid app ID for this caller".into(),
             ));
@@ -153,27 +191,27 @@ impl VerbsInterface {
         let key = self.inner.caller_with_app_id(&sender_of(&hdr)?).await?;
         let st = self.inner.state.lock().unwrap();
         let mut out = Vec::new();
-        for e in st.index.providers() {
-            let mut d = Options::new();
-            d.insert(
+        for entry in st.index.providers() {
+            let mut app = Options::new();
+            app.insert(
                 "name".into(),
-                ov(e.name.clone().unwrap_or_else(|| e.id.clone())),
+                owned_value(entry.name.clone().unwrap_or_else(|| entry.id.clone())),
             );
-            if let Some(icon) = &e.icon {
-                d.insert("icon".into(), ov(icon.clone()));
+            if let Some(icon) = &entry.icon {
+                app.insert("icon".into(), owned_value(icon.clone()));
             }
-            let conn = st.store.get(&key, &e.id);
-            d.insert("connected".into(), ov(conn.is_some()));
-            if !key.sandboxed || conn.is_some() {
-                let running = st.running(&e.id);
-                let pending = match (running, conn) {
+            let connection = st.store.get(&key, &entry.id);
+            app.insert("connected".into(), owned_value(connection.is_some()));
+            if !key.sandboxed || connection.is_some() {
+                let running = st.running(&entry.id);
+                let pending = match (running, connection) {
                     (Some(r), Some(c)) => !c.pending(&r.actions).is_empty(),
                     _ => false,
                 };
-                d.insert("running".into(), ov(running.is_some()));
-                d.insert("pending".into(), ov(pending));
+                app.insert("running".into(), owned_value(running.is_some()));
+                app.insert("pending".into(), owned_value(pending));
             }
-            out.push((e.id.clone(), d));
+            out.push((entry.id.clone(), app));
         }
         Ok(out)
     }
@@ -186,31 +224,24 @@ impl VerbsInterface {
         options: Options,
     ) -> fdo::Result<ResponseDispatchNotifier<()>> {
         let sender = sender_of(&hdr)?;
-        let i = self.inner.clone();
-        let key = i.caller_with_app_id(&sender).await?;
+        let inner = &self.inner;
+        let key = inner.caller_with_app_id(&sender).await?;
         let reason = reason_option(&options)?;
-        let token = string_option(&options, "activation_token")?;
-        let (serial, cancel, prompt_open) = {
-            let mut st = i.state.lock().unwrap();
-            check_request_id_free(&st, &sender, &request_id)?;
-            if Inner::open_requests(&st, &key, true) >= MAX_OPEN_CONNECTION_REQUESTS {
-                return Err(fdo::Error::LimitsExceeded(
-                    "a connection request is already open".into(),
-                ));
-            }
-            if Inner::open_requests(&st, &key, false) >= MAX_OPEN_REQUESTS {
-                return Err(fdo::Error::LimitsExceeded("too many open requests".into()));
-            }
-            add_request(&mut st, &sender, &request_id, &key, true)
-        };
-        let run = {
-            let i = i.clone();
-            async move {
-                i.run_connection(&key, &app_id, reason, token, &prompt_open)
+        let activation_token = string_option(&options, "activation_token")?;
+        let run_inner = inner.clone();
+        start_request(
+            inner,
+            sender,
+            request_id,
+            &key.clone(),
+            RequestKind::Connection,
+            |_| Ok(()),
+            move |(), request| async move {
+                run_inner
+                    .run_connection(&key, &app_id, reason, activation_token, &request)
                     .await
-            }
-        };
-        Ok(spawn_request(i, sender, request_id, serial, cancel, run))
+            },
+        )
     }
 
     async fn disconnect(&self, #[zbus(header)] hdr: Header<'_>, app_id: String) -> fdo::Result<()> {
@@ -229,15 +260,15 @@ impl VerbsInterface {
         let _ = options;
         let key = self.inner.caller_with_app_id(&sender_of(&hdr)?).await?;
         let st = self.inner.state.lock().unwrap();
-        let conn = st
+        let connection = st
             .store
             .get(&key, &app_id)
             .ok_or_else(|| access_denied("not connected"))?;
         let Some(running) = st.running(&app_id) else {
             return Ok("[]".into());
         };
-        let raws: Vec<&str> = conn
-            .visible(&running.actions)
+        let raws: Vec<&str> = connection
+            .usable(&running.actions)
             .iter()
             .map(|a| a.raw.as_str())
             .collect();
@@ -254,89 +285,91 @@ impl VerbsInterface {
         options: Options,
     ) -> fdo::Result<ResponseDispatchNotifier<()>> {
         let sender = sender_of(&hdr)?;
-        let i = self.inner.clone();
-        let key = i.caller_with_app_id(&sender).await?;
+        let inner = &self.inner;
+        let key = inner.caller_with_app_id(&sender).await?;
         let parsed = json::check_arguments(&arguments);
         let reason = reason_option(&options);
-        let token = string_option(&options, "activation_token");
-        let (serial, cancel, prompt_open, target, parsed, reason, token, waiting_slot) = {
-            let mut st = i.state.lock().unwrap();
-            check_request_id_free(&st, &sender, &request_id)?;
-            let conn = st
+        let activation_token = string_option(&options, "activation_token");
+        let prepare = |st: &mut State| {
+            let connection = st
                 .store
                 .get(&key, &app_id)
                 .ok_or_else(|| access_denied("not allowed"))?;
             let target = match st.running(&app_id) {
-                Some(r) => {
-                    let a = conn
-                        .visible(&r.actions)
+                Some(running) => {
+                    let shown = connection
+                        .usable(&running.actions)
                         .into_iter()
                         .find(|a| a.name == action)
-                        .cloned();
-                    let a = a.ok_or_else(|| access_denied("not allowed"))?;
+                        .cloned()
+                        .ok_or_else(|| access_denied("not allowed"))?;
                     Some(InvokeTarget {
-                        unique: r.unique.clone(),
-                        owner_gone: r.owner_gone.clone(),
-                        actions_replaced: r.actions_replaced.clone(),
-                        action: a,
+                        unique: running.unique.clone(),
+                        owner_gone: running.owner_gone.clone(),
+                        actions_replaced: running.actions_replaced.clone(),
+                        action: shown,
                     })
                 }
-                None if conn.actions.contains_key(&action) => None,
+                None if connection.actions.contains_key(&action) => None,
                 None => return Err(access_denied("not allowed")),
             };
             let parsed =
                 parsed.map_err(|e| fdo::Error::InvalidArgs(format!("invalid arguments: {e}")))?;
-            let (reason, token) = (reason?, token?);
-            if Inner::open_requests(&st, &key, false) >= MAX_OPEN_REQUESTS {
-                return Err(fdo::Error::LimitsExceeded("too many open requests".into()));
-            }
+            let (reason, activation_token) = (reason?, activation_token?);
             let mut waiting_slot = None;
             if target
                 .as_ref()
                 .is_some_and(|t| t.action.level == Level::Always)
             {
-                let p = st.prompts_by_client.entry(key.clone()).or_default();
-                if p.calls_waiting_for_prompt >= MAX_WAITING_PROMPTS {
+                let prompts = st.prompts_by_client.entry(key.clone()).or_default();
+                if prompts.calls_waiting_for_prompt >= MAX_WAITING_PROMPTS {
                     return Err(fdo::Error::LimitsExceeded(
                         "too many calls waiting for a prompt".into(),
                     ));
                 }
-                p.calls_waiting_for_prompt += 1;
+                prompts.calls_waiting_for_prompt += 1;
                 waiting_slot = Some(WaitingForPromptSlot {
-                    inner: i.clone(),
+                    inner: inner.clone(),
                     key: key.clone(),
-                    call_denials_when_queued: p.call_denials,
+                    call_denials_when_queued: prompts.call_denials,
                 });
             }
-            let (serial, cancel, prompt_open) =
-                add_request(&mut st, &sender, &request_id, &key, false);
-            (
-                serial,
-                cancel,
-                prompt_open,
+            Ok(PreparedInvoke {
                 target,
                 parsed,
                 reason,
-                token,
+                activation_token,
                 waiting_slot,
-            )
+            })
         };
-        let call = InvokeCall {
-            key,
-            app_id,
-            action,
-            arguments,
-            parsed,
-            reason,
-            token,
-            serial,
-            prompt_open,
+        let run_inner = inner.clone();
+        let (call_key, call_app_id, call_action) = (key.clone(), app_id.clone(), action.clone());
+        let run = move |prepared: PreparedInvoke, request| {
+            let call = InvokeCall {
+                key: call_key,
+                app_id: call_app_id,
+                action: call_action,
+                arguments,
+                parsed: prepared.parsed,
+                reason: prepared.reason,
+                activation_token: prepared.activation_token,
+                request,
+            };
+            async move {
+                run_inner
+                    .run_invoke(call, prepared.target, prepared.waiting_slot)
+                    .await
+            }
         };
-        let run = {
-            let i = i.clone();
-            async move { i.run_invoke(call, target, waiting_slot).await }
-        };
-        Ok(spawn_request(i, sender, request_id, serial, cancel, run))
+        start_request(
+            inner,
+            sender,
+            request_id,
+            &key,
+            RequestKind::Invoke,
+            prepare,
+            run,
+        )
     }
 
     async fn cancel(
@@ -345,20 +378,20 @@ impl VerbsInterface {
         request_id: String,
     ) -> fdo::Result<ResponseDispatchNotifier<()>> {
         let sender = sender_of(&hdr)?;
-        let i = self.inner.clone();
-        i.caller_with_app_id(&sender).await?;
+        let inner = self.inner.clone();
+        inner.caller_with_app_id(&sender).await?;
         let serial = {
-            let mut st = i.state.lock().unwrap();
+            let mut st = inner.state.lock().unwrap();
             let Some(r) = st
                 .peers
                 .get_mut(&sender)
-                .and_then(|p| p.requests.remove(&request_id))
+                .and_then(|peer| peer.requests.remove(&request_id))
             else {
                 return Ok(ResponseDispatchNotifier::new(()).0);
             };
-            let serial = (!r.cancel.is_cancelled()).then_some(r.serial);
+            let serial = (!r.handle.cancel.is_cancelled()).then_some(r.handle.serial);
             if serial.is_some() {
-                i.withdraw_request(&mut st, &r);
+                inner.withdraw_request(&mut st, &r);
             }
             st.peers
                 .get_mut(&sender)
@@ -371,15 +404,17 @@ impl VerbsInterface {
         if let Some(serial) = serial {
             tokio::spawn(async move {
                 sent.await;
-                i.emit_finished(&sender, &request_id, &Outcome::other("cancelled"))
+                inner
+                    .emit_finished(&sender, &request_id, &Outcome::ended(Reason::Cancelled))
                     .await;
-                let mut st = i.state.lock().unwrap();
-                if let Some(p) = st.peers.get_mut(&sender)
-                    && p.requests
+                let mut st = inner.state.lock().unwrap();
+                if let Some(peer) = st.peers.get_mut(&sender)
+                    && peer
+                        .requests
                         .get(&request_id)
-                        .is_some_and(|r| r.serial == serial)
+                        .is_some_and(|r| r.handle.serial == serial)
                 {
-                    p.requests.remove(&request_id);
+                    peer.requests.remove(&request_id);
                 }
             });
         }
@@ -391,8 +426,8 @@ impl VerbsInterface {
         self.inner.ensure_peer(&sender).await;
         let name = {
             let mut st = self.inner.state.lock().unwrap();
-            if let Some(p) = st.peers.get_mut(&sender) {
-                p.set_name_allowed = false;
+            if let Some(peer) = st.peers.get_mut(&sender) {
+                peer.set_name_allowed = false;
             }
             st.providers
                 .iter()
@@ -405,7 +440,8 @@ impl VerbsInterface {
         Ok(())
     }
 
-    async fn open_settings(&self) -> fdo::Result<()> {
+    async fn open_settings(&self, #[zbus(header)] hdr: Header<'_>) -> fdo::Result<()> {
+        self.inner.ensure_peer(&sender_of(&hdr)?).await;
         self.inner
             .open_settings()
             .map_err(|e| fdo::Error::Failed(format!("cannot show the settings window: {e}")))
@@ -485,9 +521,9 @@ mod tests {
             ),
             ("org.example.A", true, false)
         );
-        add_request(&mut st, ":1.1", "r", &sandboxed, true);
+        add_request(&mut st, ":1.1", "r", &sandboxed, RequestKind::Connection);
         assert_eq!(
-            [&sandboxed, &unsandboxed].map(|k| Inner::open_requests(&st, k, true)),
+            [&sandboxed, &unsandboxed].map(|k| st.open_requests(k).count()),
             [1, 0]
         );
     }
