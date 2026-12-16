@@ -92,6 +92,16 @@ async fn set_name_after_another_method_is_denied() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn open_settings_does_not_block_set_name() {
+    let _bus = bus_name_lock().await;
+    let _env = started().await;
+    let c = Client::new().await;
+    let _ = c.call("OpenSettings", &()).await;
+    c.set_name(ASSISTANT).await.unwrap();
+    c.list_apps().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn set_name_twice_is_denied() {
     let _bus = bus_name_lock().await;
     let _env = started().await;

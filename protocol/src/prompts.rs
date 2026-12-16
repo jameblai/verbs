@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub struct ProviderChoice {
     pub app_id: String,
     pub name: String,
+    pub icon: Option<String>,
 }
 
 /// Asks which running provider a client should connect to (spec Section 6.1).
@@ -22,6 +23,8 @@ pub struct ConnectionPrompt {
     pub client_name: String,
     pub provider_name: String,
     pub provider_app_id: String,
+    /// The `Icon` key of the provider's desktop file.
+    pub provider_icon: Option<String>,
     /// Each action's level and display name.
     pub actions: Vec<(Level, String)>,
     pub reason: Option<String>,
@@ -46,6 +49,8 @@ pub struct PromptArgument {
 pub struct CallPrompt {
     pub client_name: String,
     pub provider_name: String,
+    /// The `Icon` key of the provider's desktop file.
+    pub provider_icon: Option<String>,
     pub action_name: String,
     pub description: Option<String>,
     pub arguments: Vec<PromptArgument>,
@@ -57,6 +62,8 @@ pub struct CallPrompt {
 pub struct NotRunningPrompt {
     pub client_name: String,
     pub provider_name: String,
+    /// The `Icon` key of the provider's desktop file.
+    pub provider_icon: Option<String>,
 }
 
 /// The one JSON line the broker writes to `verbs-prompter`'s stdin.
@@ -91,10 +98,18 @@ mod tests {
         let r = PromptRequest::NotRunning(NotRunningPrompt {
             client_name: "C".into(),
             provider_name: "P".into(),
+            provider_icon: None,
         });
         assert_eq!(
             serde_json::to_string(&r).unwrap(),
-            r#"{"not_running":{"client_name":"C","provider_name":"P"}}"#
+            r#"{"not_running":{"client_name":"C","provider_name":"P","provider_icon":null}}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<PromptRequest>(
+                r#"{"not_running":{"client_name":"C","provider_name":"P"}}"#
+            )
+            .unwrap(),
+            r
         );
         assert_eq!(
             serde_json::to_string(&PromptReply::Picked("a.b".into())).unwrap(),

@@ -378,6 +378,7 @@ mod tests {
             &CallPrompt {
                 client_name: "Claude".into(),
                 provider_name: "Mail".into(),
+                provider_icon: None,
                 action_name: "Send email".into(),
                 description: Some("Sends\u{1b}[2J".into()),
                 arguments: vec![
@@ -412,6 +413,7 @@ mod tests {
                 client_name: "Claude".into(),
                 provider_name: "Evolution".into(),
                 provider_app_id: "org.evil.Mail".into(),
+                provider_icon: None,
                 actions: vec![
                     (Level::None, "Search".into()),
                     (Level::Prompt, "Archive".into()),
@@ -440,6 +442,7 @@ mod tests {
             &CallPrompt {
                 client_name: "Claude".into(),
                 provider_name: "Mail".into(),
+                provider_icon: None,
                 action_name: "Send".into(),
                 description: Some(long.clone()),
                 arguments: vec![],
@@ -467,6 +470,7 @@ mod tests {
             &CallPrompt {
                 client_name: "Claude".into(),
                 provider_name: "Mail".into(),
+                provider_icon: None,
                 action_name: "Send".into(),
                 description: None,
                 arguments: vec![PromptArgument {
@@ -488,6 +492,7 @@ mod tests {
         let choice = |id: &str, name: &str| ProviderChoice {
             app_id: id.into(),
             name: name.into(),
+            icon: None,
         };
         let t = chooser_text(
             &ChooserPrompt {
@@ -525,6 +530,7 @@ mod tests {
                 client_name: "c".into(),
                 provider_name: "p".into(),
                 provider_app_id: "org.p".into(),
+                provider_icon: None,
                 actions: vec![],
                 reason: None,
                 activation_token: None,

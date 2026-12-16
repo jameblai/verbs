@@ -17,7 +17,8 @@ Usage: verbs-broker [--prompter gui|tty|fixed:allow|fixed:deny] [--state-dir DIR
   --state-dir DIR   Where connections are stored
                     (default: $XDG_STATE_HOME/verbs, or ~/.local/state/verbs)
   --helper-dir DIR  Where verbs-prompter and verbs-settings are
-                    (default: the directory of verbs-broker)
+                    (default: the directory of verbs-broker if they are
+                    there, otherwise ../libexec/verbs from it)
 ";
 
 fn default_state_dir() -> PathBuf {
@@ -41,10 +42,16 @@ fn default_prompter() -> &'static str {
 }
 
 fn default_helper_dir() -> PathBuf {
-    std::env::current_exe()
+    let bin = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(PathBuf::from))
-        .unwrap_or_else(|| fail("cannot find the broker's own directory; pass --helper-dir"))
+        .unwrap_or_else(|| fail("cannot find the broker's own directory; pass --helper-dir"));
+    let libexec = bin.join("../libexec/verbs");
+    if !bin.join("verbs-prompter").exists() && libexec.is_dir() {
+        libexec
+    } else {
+        bin
+    }
 }
 
 #[tokio::main]

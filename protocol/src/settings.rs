@@ -7,9 +7,14 @@ pub struct SettingsConnection {
     pub client_name: String,
     pub client_app_id: String,
     pub client_sandboxed: bool,
+    /// The `Icon` key of the client's desktop file.
+    pub client_icon: Option<String>,
     pub provider_name: String,
     pub provider_app_id: String,
-    /// Each approved action's level and name.
+    /// The `Icon` key of the provider's desktop file.
+    pub provider_icon: Option<String>,
+    /// Each approved action's level and title, or its name when the broker
+    /// has not seen the provider's action list.
     pub actions: Vec<(Level, String)>,
 }
 

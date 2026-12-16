@@ -82,6 +82,7 @@ impl Inner {
                     .map(|(id, _)| ProviderChoice {
                         app_id: id.clone(),
                         name: st.index.display_name(id),
+                        icon: st.index.icon(id),
                     })
                     .collect();
                 v.sort_by(|a, b| a.app_id.cmp(&b.app_id));
@@ -135,6 +136,7 @@ impl Inner {
                     .not_running(NotRunningPrompt {
                         client_name,
                         provider_name,
+                        provider_icon: self.icon(&app_id),
                     })
                     .await;
             }
@@ -147,6 +149,7 @@ impl Inner {
             client_name,
             provider_name,
             provider_app_id: app_id.clone(),
+            provider_icon: self.icon(&app_id),
             actions: actions
                 .iter()
                 .map(|a| (a.level, a.display_name.clone()))
@@ -361,6 +364,7 @@ impl Inner {
         CallPrompt {
             client_name: self.display_name(&c.key.app_id),
             provider_name: self.display_name(&c.app_id),
+            provider_icon: self.icon(&c.app_id),
             action_name: action.display_name.clone(),
             description: action.description.clone(),
             arguments,

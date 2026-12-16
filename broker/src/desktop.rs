@@ -181,6 +181,10 @@ impl DesktopIndex {
         v
     }
 
+    pub fn icon(&self, app_id: &str) -> Option<String> {
+        self.entries.get(app_id).and_then(|e| e.icon.clone())
+    }
+
     pub fn display_name(&self, app_id: &str) -> String {
         self.entries
             .get(app_id)

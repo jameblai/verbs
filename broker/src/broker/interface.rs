@@ -405,12 +405,7 @@ impl VerbsInterface {
         Ok(())
     }
 
-    async fn open_settings(&self, #[zbus(header)] hdr: Header<'_>) -> fdo::Result<()> {
-        let sender = sender_of(&hdr)?;
-        self.inner.ensure_peer(&sender).await;
-        if let Some(p) = self.inner.state.lock().unwrap().peers.get_mut(&sender) {
-            p.set_name_allowed = false;
-        }
+    async fn open_settings(&self) -> fdo::Result<()> {
         self.inner
             .open_settings()
             .map_err(|e| fdo::Error::Failed(format!("cannot show the settings window: {e}")))
@@ -458,6 +453,7 @@ mod tests {
             store: Store::load(dir.path()),
             peers: HashMap::new(),
             providers: HashMap::new(),
+            last_actions: HashMap::new(),
             prompts_by_client: HashMap::new(),
             serial: 0,
             settings_window: None,

@@ -141,6 +141,8 @@ struct State {
     store: Store,
     peers: HashMap<String, Peer>,
     providers: HashMap<String, RunningProvider>,
+    /// Each provider's last action list, kept after it exits.
+    last_actions: HashMap<String, Arc<Vec<Action>>>,
     prompts_by_client: HashMap<ClientKey, ClientPrompts>,
     serial: u64,
     settings_window: Option<tokio::sync::mpsc::UnboundedSender<SettingsUpdate>>,
@@ -180,6 +182,7 @@ impl Broker {
                 store: Store::load(&cfg.state_dir),
                 peers: HashMap::new(),
                 providers: HashMap::new(),
+                last_actions: HashMap::new(),
                 prompts_by_client: HashMap::new(),
                 serial: 0,
                 settings_window: None,
@@ -392,5 +395,9 @@ impl Inner {
 
     fn display_name(&self, app_id: &str) -> String {
         self.state.lock().unwrap().index.display_name(app_id)
+    }
+
+    fn icon(&self, app_id: &str) -> Option<String> {
+        self.state.lock().unwrap().index.icon(app_id)
     }
 }

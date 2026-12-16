@@ -124,7 +124,7 @@ other method, to choose its app ID. A rejected `SetName` does not count, so the
 caller can try again. The broker MUST reject `SetName` from
 sandboxed callers, for names that are not valid D-Bus well-known names, and
 for the app ID of an installed Flatpak. No desktop file is needed. A second
-`SetName`, or one after any other method call, fails with
+`SetName`, or one after any other method call except `OpenSettings`, fails with
 `org.freedesktop.DBus.Error.AccessDenied`.
 
 The broker MUST reject every method from a caller with an empty app ID with
@@ -379,7 +379,9 @@ see every connection and revoke it, for example in a settings window, and MUST
 apply revocations immediately, sending `ConnectionChanged` to the client.
 `OpenSettings` asks the broker to show its settings window. It only shows the
 window, so any caller may use it; while the window is open, further calls
-bring it forward rather than opening another.
+bring it forward rather than opening another. `OpenSettings` does not count
+as the first method call for `SetName`, so a caller can still call `SetName`
+after it.
 
 ### 6.4 Listing
 
@@ -721,3 +723,4 @@ the interfaces are declared stable, this document becomes 1.0.
 - **Other operating systems.** Action definitions carry nothing specific to
   Linux, so libraries could publish the same definitions to macOS App Intents,
   Windows App Actions and Android AppFunctions as well as to Verbs.
+- **Translated prompts.** The reference broker's prompts are English only.

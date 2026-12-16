@@ -192,3 +192,37 @@ async fn open_settings_starts_one_window_that_can_remove_connections() {
     );
     assert!(!read(env.state_dir().join("connections.json")).contains(MAIL));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_window_shows_titles_from_the_last_action_list() {
+    let _bus = bus_name_lock().await;
+    let mut env = Env::new(Answer::Deny);
+    env.add_helper("verbs-settings", FAKE_SETTINGS);
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.seed_connection_before_start(
+        ASSISTANT,
+        MAIL,
+        &[("send", "always"), ("archive", "prompt")],
+    );
+    env.start().await;
+    let p = start_provider(MAIL, MAIL_ACTIONS).await;
+    wait_until_running(MAIL, true).await;
+    p.conn.clone().close().await.unwrap();
+    wait_until_running(MAIL, false).await;
+    Client::new().await.call("OpenSettings", &()).await.unwrap();
+    let updates_file = sidecar(&env, "verbs-settings", "updates");
+    wait_for("the settings window's list", || async {
+        !read(updates_file.clone()).is_empty()
+    })
+    .await;
+    let update: serde_json::Value =
+        serde_json::from_str(read(updates_file).lines().next().unwrap()).unwrap();
+    let shown = &update["connections"][0];
+    assert_eq!(
+        (&shown["actions"], &shown["provider_icon"]),
+        (
+            &json!([["prompt", "archive"], ["always", "Send email"]]),
+            &json!("icon-org.example.Mail")
+        )
+    );
+}

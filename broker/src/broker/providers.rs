@@ -177,7 +177,10 @@ impl Inner {
                 let old = std::mem::replace(&mut r.actions, new.clone());
                 r.actions_replaced.notify_waiters();
                 r.fetching = std::mem::take(&mut r.fetch_again);
-                (old, r.fetching)
+                let again = r.fetching;
+                st.last_actions.insert(name.to_string(), new.clone());
+                Self::settings_changed(&st);
+                (old, again)
             };
             self.signal_visible_action_changes(name, &old, &new).await;
             if !again {

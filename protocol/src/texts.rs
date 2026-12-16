@@ -11,6 +11,14 @@ impl ChooserPrompt {
         )
     }
 
+    /// The line under the chooser's question.
+    pub fn explanation(&self) -> String {
+        format!(
+            "{} will ask to use the app you pick.",
+            visible(&self.client_name, false)
+        )
+    }
+
     /// Whether another provider in the list has the same name, so `choice`
     /// must be shown with its app ID.
     pub fn shares_name(&self, choice: &ProviderChoice) -> bool {
@@ -30,6 +38,11 @@ impl ConnectionPrompt {
             visible(&self.client_name, false),
             visible(&self.provider_name, false)
         )
+    }
+
+    /// The line under the connection prompt's question.
+    pub fn explanation(&self) -> &'static str {
+        "You can remove the connection later in Verbs Settings."
     }
 
     /// Shown instead of the level groups when the provider offers nothing.
@@ -57,6 +70,19 @@ impl CallPrompt {
         )
     }
 
+    /// The line under the call prompt's question.
+    pub fn explanation(&self) -> String {
+        format!(
+            "{} asks you to confirm this action every time.",
+            visible(&self.provider_name, false)
+        )
+    }
+
+    /// The heading of the action's description.
+    pub fn description_heading(&self) -> String {
+        format!("Description from {}", visible(&self.provider_name, false))
+    }
+
     /// The mark on an argument not declared in the action's input schema.
     pub fn undeclared(&self) -> String {
         format!("(not expected by {})", visible(&self.provider_name, false))
@@ -64,12 +90,27 @@ impl CallPrompt {
 }
 
 impl NotRunningPrompt {
-    /// The not-running window's text.
-    pub fn message(&self) -> String {
-        let client = visible(&self.client_name, false);
-        let provider = visible(&self.provider_name, false);
+    /// The not-running window's title.
+    pub fn title(&self) -> String {
+        format!("{} is not open", visible(&self.provider_name, false))
+    }
+
+    /// The line under the not-running window's title.
+    pub fn explanation(&self) -> String {
         format!(
-            "{client} wants to use {provider}, which is not open.\nOpen {provider}, then ask {client} again."
+            "Open {}, then ask {} again.",
+            visible(&self.provider_name, false),
+            visible(&self.client_name, false)
+        )
+    }
+
+    /// The not-running text on a terminal.
+    pub fn message(&self) -> String {
+        format!(
+            "{} wants to use {}, which is not open.\n{}",
+            visible(&self.client_name, false),
+            visible(&self.provider_name, false),
+            self.explanation()
         )
     }
 }
@@ -143,6 +184,7 @@ mod tests {
         let choice = |app_id: &str, name: &str| ProviderChoice {
             app_id: app_id.into(),
             name: name.into(),
+            icon: None,
         };
         let p = ChooserPrompt {
             client_name: "C\u{1b}".into(),

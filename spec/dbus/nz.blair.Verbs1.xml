@@ -38,7 +38,7 @@
         @app_id: The app ID to use for this D-Bus connection.
 
         Lets an unsandboxed client choose its app ID. It MUST be called
-        before any other method, and succeeds at most once per D-Bus connection. Child
+        before any other method except ``OpenSettings``, and succeeds at most once per D-Bus connection. Child
         processes do not inherit it. If the broker restarts, the client calls
         it again.
 
@@ -46,8 +46,8 @@
         there is one, and the app ID otherwise.
 
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the caller
-        is sandboxed or has already called a method other than property
-        reads and the standard ``Properties``, ``Introspectable`` and
+        is sandboxed or has already called a method other than
+        ``OpenSettings``, property reads and the standard ``Properties``, ``Introspectable`` and
         ``Peer`` interfaces, and with
         ``org.freedesktop.DBus.Error.InvalidArgs`` if @app_id is not a valid
         D-Bus well-known name or is the app ID of an installed Flatpak.
@@ -228,7 +228,8 @@
         Shows the broker's settings window, where the user can see and remove
         connections (Section 6.3). Any caller may call it, including one with
         an empty app ID. While the window is open, further calls bring it
-        forward instead of opening another.
+        forward instead of opening another. It does not count as the first
+        method call for ``SetName``.
     -->
     <method name="OpenSettings"/>
 

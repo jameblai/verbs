@@ -4,22 +4,12 @@ use verbs_ui_protocol::{SettingsConnection, visible};
 #[derive(Debug, PartialEq)]
 pub struct ClientGroup<'a> {
     pub name: String,
-    /// The app ID, and whether the client is sandboxed.
-    pub caption: String,
+    pub app_id: String,
     pub connections: Vec<&'a SettingsConnection>,
 }
 
 fn same_client(a: &SettingsConnection, b: &SettingsConnection) -> bool {
     a.client_app_id == b.client_app_id && a.client_sandboxed == b.client_sandboxed
-}
-
-fn caption(c: &SettingsConnection) -> String {
-    let id = visible(&c.client_app_id, false);
-    if c.client_sandboxed {
-        format!("({id}, sandboxed)")
-    } else {
-        format!("({id})")
-    }
 }
 
 /// Groups connections by client (app ID and whether sandboxed), sorted by
@@ -40,7 +30,7 @@ pub fn by_client(list: &[SettingsConnection]) -> Vec<ClientGroup<'_>> {
             Some(g) if same_client(g.connections[0], c) => g.connections.push(c),
             _ => groups.push(ClientGroup {
                 name: visible(&c.client_name, false),
-                caption: caption(c),
+                app_id: visible(&c.client_app_id, false),
                 connections: vec![c],
             }),
         }
@@ -57,8 +47,10 @@ mod tests {
             client_name: client.into(),
             client_app_id: format!("org.{client}"),
             client_sandboxed: sandboxed,
+            client_icon: None,
             provider_name: provider.into(),
             provider_app_id: format!("org.{provider}"),
+            provider_icon: None,
             actions: vec![],
         }
     }
@@ -71,7 +63,7 @@ mod tests {
             conn("Claude", true, "Files"),
             conn("Claude", false, "Files"),
         ];
-        let groups: Vec<(String, String, Vec<&str>)> = by_client(&list)
+        let groups: Vec<(String, String, bool, Vec<&str>)> = by_client(&list)
             .into_iter()
             .map(|g| {
                 let providers = g
@@ -79,7 +71,8 @@ mod tests {
                     .iter()
                     .map(|c| c.provider_name.as_str())
                     .collect();
-                (g.name, g.caption, providers)
+                let sandboxed = g.connections[0].client_sandboxed;
+                (g.name, g.app_id, sandboxed, providers)
             })
             .collect();
         assert_eq!(
@@ -87,15 +80,12 @@ mod tests {
             [
                 (
                     "Claude".into(),
-                    "(org.Claude)".into(),
+                    "org.Claude".into(),
+                    false,
                     vec!["Files", "Mail"]
                 ),
-                (
-                    "Claude".into(),
-                    "(org.Claude, sandboxed)".into(),
-                    vec!["Files"]
-                ),
-                ("Zed".into(), "(org.Zed)".into(), vec!["Mail"]),
+                ("Claude".into(), "org.Claude".into(), true, vec!["Files"]),
+                ("Zed".into(), "org.Zed".into(), false, vec!["Mail"]),
             ]
         );
     }
@@ -105,8 +95,8 @@ mod tests {
         let list = [conn("C\u{202e}", false, "P")];
         let groups = by_client(&list);
         assert_eq!(
-            (groups[0].name.as_str(), groups[0].caption.as_str()),
-            ("C\\u{202e}", "(org.C\\u{202e})")
+            (groups[0].name.as_str(), groups[0].app_id.as_str()),
+            ("C\\u{202e}", "org.C\\u{202e}")
         );
     }
 }
