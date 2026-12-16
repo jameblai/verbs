@@ -2,8 +2,7 @@
 
 # Verbs
 
-Verbs is a draft specification and reference implementation for Linux desktop
-applications that expose actions over D-Bus through a user-session broker.
+Experimental spec for Linux desktop apps to expose actions to AI assistants.
 
 [Documentation](https://verbs.blair.nz)
 
