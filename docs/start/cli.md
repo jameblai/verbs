@@ -4,12 +4,23 @@ title: CLI
 
 # Command-line client
 
-`@useverbs/cli` is a command-line client for testing providers and calling actions from scripts. It requires Node.js 22+ or Bun.
+`@useverbs/cli` is a command-line client for testing providers and calling actions from scripts. It connects to the [Verbs broker](/start/install) in your Linux desktop session.
+
+## Install the CLI
+
+Install the `verbs` command globally with npm or Bun:
 
 ```sh
-npx @useverbs/cli apps
-# or install globally
 npm install -g @useverbs/cli
+# or
+bun install -g @useverbs/cli
+```
+
+Running `verbs` directly requires Node.js 22+, even if you installed it with Bun. To run the CLI without a global install, use one of these commands:
+
+```sh
+npx @useverbs/cli@latest apps       # Node.js 22+
+bunx --bun @useverbs/cli@latest apps # Bun, no Node.js required
 ```
 
 ## Common commands

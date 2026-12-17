@@ -33,6 +33,12 @@ sequenceDiagram
 
 ## Connect to the broker
 
+Install the SDK in your client project:
+
+```sh
+npm install @useverbs/sdk
+```
+
 `connectClient` opens the session bus and subscribes to `Finished`, `ActionsChanged` and `ConnectionChanged`. If you pass `name`, it also calls `SetName`.
 
 ```ts
