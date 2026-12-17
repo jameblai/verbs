@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { connectClient, desktopEntry } from "@verbs/verbs";
+import { connectClient, desktopEntry } from "@useverbs/sdk";
 
 export const describeDBus =
   process.env["VERBS_DBUS_TESTS"] === "1" ? describe : describe.skip;

@@ -17,7 +17,7 @@ import {
   fromJsonSchema,
   type Client,
   type Provider,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 
 const describeDBus =
   process.env["VERBS_DBUS_TESTS"] === "1" ? describe : describe.skip;

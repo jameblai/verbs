@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { err, ok, type Result } from "@verbs/verbs";
+import { err, ok, type Result } from "@useverbs/sdk";
 import { callArguments } from "./call-arguments.ts";
 import { UsageError } from "./errors.ts";
 import type { OutputFormat } from "./output.ts";

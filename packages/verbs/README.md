@@ -1,11 +1,15 @@
-# @verbs/verbs
+# @useverbs/sdk
 
-`@verbs/verbs` is the TypeScript library for building Verbs providers and clients. See [the documentation](../../docs/build/providers.md) for full guides and schema examples.
+`@useverbs/sdk` is the TypeScript library for building Verbs providers and clients. See [the documentation](https://verbs.blair.nz/build/providers) for full guides and schema examples.
+
+```sh
+npm install @useverbs/sdk
+```
 
 ## Provider
 
 ```ts
-import { createProvider, defineAction, fail } from "@verbs/verbs";
+import { createProvider, defineAction, fail } from "@useverbs/sdk";
 import { z } from "zod";
 
 const greet = defineAction({
@@ -29,7 +33,7 @@ await provider.close();
 ## Client
 
 ```ts
-import { connectClient } from "@verbs/verbs";
+import { connectClient } from "@useverbs/sdk";
 
 const client = await connectClient({ name: "org.example.MyClient" });
 const result = await client.invoke("org.example.Hello", "greet", {
@@ -42,4 +46,4 @@ await client.close();
 
 ## Bundling
 
-`@verbs/verbs` ships TypeScript sources. Mark `x11` as external when bundling for Node or Electron, for example with `bun build --external x11`.
+Mark `x11` as external when bundling for Node or Electron, for example with `bun build --external x11`.

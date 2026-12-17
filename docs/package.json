@@ -1,5 +1,5 @@
 {
-  "name": "@verbs/docs",
+  "name": "@useverbs/docs",
   "private": true,
   "type": "module",
   "scripts": {

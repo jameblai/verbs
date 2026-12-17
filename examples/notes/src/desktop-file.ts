@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { desktopEntry } from "@verbs/verbs";
+import { desktopEntry } from "@useverbs/sdk";
 import { APP_ID } from "./actions.ts";
 
 const applications = join(

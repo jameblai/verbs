@@ -4,7 +4,7 @@ title: D-Bus interfaces
 
 # D-Bus interfaces
 
-If you are building a provider or client in Rust, C, Python, GTK or Qt without `@verbs/verbs`, talk directly to the D-Bus interfaces defined in `interfaces/dbus/`. The broker implementation in [`broker/src/`](https://git.blair.nz/jamesblair/verbs/src/branch/main/broker/src) is the source of truth for runtime behaviour.
+If you are building a provider or client in Rust, C, Python, GTK or Qt without `@useverbs/sdk`, talk directly to the D-Bus interfaces defined in `interfaces/dbus/`. The broker implementation in [`broker/src/`](https://git.blair.nz/jamesblair/verbs/src/branch/main/broker/src) is the source of truth for runtime behaviour.
 
 - Broker interface: [nz.blair.Verbs1.xml](/dbus/nz.blair.Verbs1.xml)
 - Provider interface: [nz.blair.VerbsProvider1.xml](/dbus/nz.blair.VerbsProvider1.xml)

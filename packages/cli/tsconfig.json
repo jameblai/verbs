@@ -1,12 +1,14 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": false,
     "allowSyntheticDefaultImports": true,
+    "rewriteRelativeImportExtensions": true,
     "verbatimModuleSyntax": true,
-    "types": ["node", "bun"],
+    "types": ["node"],
     "lib": ["ES2023"]
   },
-  "include": ["src", "test"]
+  "include": ["src"]
 }

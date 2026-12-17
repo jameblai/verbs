@@ -37,6 +37,7 @@ jobs:
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev dbus
       - run: bun install --frozen-lockfile
+      - run: bun run build
       - run: cargo clippy --all-targets -- -D warnings
       - run: dbus-run-session -- cargo test
       - run: bun run test:dbus

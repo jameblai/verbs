@@ -5,7 +5,7 @@ import {
   type Confirmation,
   type ListAppsError,
   type Result,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import { actionTool, confirmationOf, type PromptAsker } from "./action-tool.ts";
 import { nameTools, type ActionRef } from "./tool-name.ts";
 

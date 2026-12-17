@@ -6,7 +6,7 @@ import {
   type AppInfo,
   type Confirmation,
   type Result,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 
 export class InvalidTool extends Error {
   readonly _tag = "InvalidTool" as const;

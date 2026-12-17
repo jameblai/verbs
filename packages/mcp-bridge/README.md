@@ -1,6 +1,6 @@
-# @verbs/mcp-bridge
+# @useverbs/mcp
 
-`@verbs/mcp-bridge` is a stdio MCP server on Bun that exposes actions from connected Verbs providers as MCP tools. See [the MCP bridge docs](../../docs/start/mcp-bridge.md) for full setup details.
+`@useverbs/mcp` is a stdio MCP server that exposes actions from connected Verbs providers as MCP tools. It requires Node.js 22+ or Bun. See [the MCP bridge docs](https://verbs.blair.nz/start/mcp-bridge) for full setup details.
 
 ## Configuration
 
@@ -8,12 +8,8 @@
 {
   "mcpServers": {
     "verbs": {
-      "command": "bun",
-      "args": [
-        "/path/to/verbs/packages/mcp-bridge/src/main.ts",
-        "--app-id",
-        "com.example.Assistant"
-      ]
+      "command": "npx",
+      "args": ["-y", "@useverbs/mcp", "--app-id", "com.example.Assistant"]
     }
   }
 }

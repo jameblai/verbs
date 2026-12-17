@@ -61,11 +61,11 @@ When an already-connected client calls `RequestConnection` to approve pending ch
 
 Every action declares one of three confirmation levels. If a provider omits `confirmation`, the broker treats it as `always`.
 
-| Level    | Who confirms        | What happens on `Invoke`                                                                                                                                                                     |
-| -------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`   | Nobody              | The broker forwards the call straight to the provider.                                                                                                                                       |
-| `prompt` | Client, recommended | The broker forwards the call without showing a broker prompt. The provider recommends that clients ask the user first. For example, `@verbs/mcp-bridge` uses MCP elicitation when supported. |
-| `always` | Broker, every call  | The broker shows a GTK 4 call prompt with the exact arguments before forwarding the call. The choice is never remembered.                                                                    |
+| Level    | Who confirms        | What happens on `Invoke`                                                                                                                                                                 |
+| -------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`   | Nobody              | The broker forwards the call straight to the provider.                                                                                                                                   |
+| `prompt` | Client, recommended | The broker forwards the call without showing a broker prompt. The provider recommends that clients ask the user first. For example, `@useverbs/mcp` uses MCP elicitation when supported. |
+| `always` | Broker, every call  | The broker shows a GTK 4 call prompt with the exact arguments before forwarding the call. The choice is never remembered.                                                                |
 
 ```mermaid
 flowchart TD

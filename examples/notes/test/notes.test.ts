@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ok } from "@verbs/verbs";
+import { ok } from "@useverbs/sdk";
 import { readNotes, writeNotes } from "../src/notes-file.ts";
 import type { Note } from "../src/notes.ts";
 import { deterministicNotesStore } from "./deterministic-store.ts";

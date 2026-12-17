@@ -1,4 +1,4 @@
-import { defineAction, fail, type Actions } from "@verbs/verbs";
+import { defineAction, fail, type Actions } from "@useverbs/sdk";
 import { z } from "zod";
 import type { Note, NotesStore } from "./notes.ts";
 

@@ -4,12 +4,12 @@ title: MCP bridge
 
 # Connect an AI assistant with the MCP bridge
 
-`@verbs/mcp-bridge` is a stdio MCP server that runs on Bun. It connects to the Verbs broker as a client and exposes every approved action from your connected desktop apps as an MCP tool.
+`@useverbs/mcp` is a stdio MCP server that requires Node.js 22+ or Bun. It connects to the Verbs broker as a client and exposes every approved action from your connected desktop apps as an MCP tool.
 
 ```mermaid
 flowchart TD
     assistant["MCP client, such as Claude or Cursor"]
-    bridge["@verbs/mcp-bridge"]
+    bridge["@useverbs/mcp"]
     broker["Verbs broker, nz.blair.Verbs"]
     provider["Running provider app"]
 
@@ -28,12 +28,8 @@ Add a `verbs` server to your MCP client configuration:
 {
   "mcpServers": {
     "verbs": {
-      "command": "bun",
-      "args": [
-        "/path/to/verbs/packages/mcp-bridge/src/main.ts",
-        "--app-id",
-        "com.example.Assistant"
-      ]
+      "command": "npx",
+      "args": ["-y", "@useverbs/mcp", "--app-id", "com.example.Assistant"]
     }
   }
 }
@@ -57,7 +53,7 @@ Once you approve a connection, each approved action becomes a tool named `<app_i
 
 ## How confirmation levels work in the bridge
 
-| Confirmation level | Behaviour through `@verbs/mcp-bridge`                                                                                                       |
+| Confirmation level | Behaviour through `@useverbs/mcp`                                                                                                           |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `none`             | Runs immediately with no prompt.                                                                                                            |
 | `prompt`           | Uses MCP form elicitation if the MCP client supports it. Otherwise the bridge tells the assistant in the tool description to ask you first. |

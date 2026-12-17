@@ -1,6 +1,6 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { connectClient } from "@verbs/verbs";
+import { connectClient } from "@useverbs/sdk";
 import { createBridgeServer } from "./bridge.ts";
 import { parseCommand, USAGE } from "./options.ts";
 

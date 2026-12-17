@@ -3,7 +3,7 @@ import type {
   AppInfo,
   CallToolResult,
   ContentBlock,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import type { CliError } from "./errors.ts";
 import { ExitCode } from "./exit-codes.ts";
 import type { Outcome } from "./run.ts";
