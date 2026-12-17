@@ -41,8 +41,8 @@ Add a `verbs` server to your MCP client configuration:
 
 ### App ID and `--app-id`
 
-- Leave out `--app-id` if your MCP client is a Flatpak or runs in its own systemd scope or service. The bridge inherits the client's process app ID and shares its connections.
-- Pass `--app-id ID` or set `VERBS_APP_ID` when the MCP client runs unsandboxed without its own systemd unit. The bridge calls `SetName` with that app ID.
+- Leave out `--app-id` if your MCP client is a Flatpak or runs in a desktop-matched systemd user scope or service. The bridge inherits the client's process app ID and shares its connections.
+- Pass `--app-id ID` or set `VERBS_APP_ID` when the MCP client runs unsandboxed without a desktop-matched systemd user unit. The bridge calls `SetName` with that app ID.
 
 The bridge connects to `DBUS_SESSION_BUS_ADDRESS`. If unset, it falls back to `$XDG_RUNTIME_DIR/bus` or `/run/user/<uid>/bus`.
 

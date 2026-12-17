@@ -6,7 +6,7 @@ See [the install guide](../docs/start/install.md) for full install instructions.
 
 ## Building
 
-Building requires GTK 4 development headers, such as `gtk4-devel` on Fedora or `libgtk-4-dev` on Debian and Ubuntu. Run from the repository root:
+Building requires GTK 4.10+ development headers, such as `gtk4-devel` on Fedora or `libgtk-4-dev` on Debian and Ubuntu. Run from the repository root:
 
 ```sh
 cargo build --release

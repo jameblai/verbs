@@ -9,7 +9,7 @@ Verbs splits responsibilities across three separate components:
 | Component    | Owns                                                                                                                                                        | Cannot do                                                                               |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | **Client**   | Choosing when to connect and which action to call. Asking the user before `prompt` actions.                                                                 | Talk to a provider directly, fake or answer broker prompts or probe unapproved actions. |
-| **Broker**   | Caller identity, installed provider discovery, saved connections, comparing approved actions against live actions, queueing, rate limits and GTK 4 prompts. | Start stopped apps, validate domain logic inside `inputSchema` or rewrite arguments.    |
+| **Broker**   | Caller identity, installed provider discovery, saved connections, comparing approved actions against live actions, queueing, rate limits and GTK 4 prompts. | Start stopped apps, validate arguments against `inputSchema` or rewrite arguments.      |
 | **Provider** | Defining actions and confirmation levels, validating arguments against `inputSchema` and running actions inside the user's open app session.                | Accept calls from anyone except the broker.                                             |
 
 ## Connections
@@ -18,17 +18,18 @@ A connection is the user's permission for one client to use one provider's actio
 
 ```mermaid
 flowchart TD
-    start["Client calls RequestConnection"] --> exists{"Already connected with nothing new to approve?"}
-    exists -- Yes --> connected["Finished with status 0, no prompt"]
-    exists -- No --> id{"Provider app ID given?"}
+    start["Client calls RequestConnection"] --> id{"Provider app ID given?"}
     id -- No --> chooser["Broker shows chooser of running providers"]
-    chooser --> prompt["Broker shows connection prompt"]
-    id -- Yes --> running{"Provider running?"}
-    running -- Yes --> prompt
+    chooser -- Picked --> exists{"Already connected with nothing new to approve?"}
+    chooser -- Cancelled --> denied["Finished with denied or prompt_unavailable"]
+    id -- Yes --> exists
+    exists -- Yes --> connected["Finished with status 0, no prompt"]
+    exists -- No --> running{"Provider running?"}
+    running -- Yes --> prompt["Broker shows connection prompt"]
     running -- No --> notRunning["Finished with not_running"]
     prompt -- Allow --> store["Broker saves connection and approved levels"]
     store --> connected
-    prompt -- "Deny or unavailable" --> denied["Finished with denied or prompt_unavailable"]
+    prompt -- "Deny or unavailable" --> denied
 ```
 
 For a sandboxed client naming a stopped provider, the broker opens a window asking you to launch the app and sends `not_running` only after you close it.

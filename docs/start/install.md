@@ -12,7 +12,7 @@ Verbs has three Rust binaries that run in your Linux user session:
 
 ## Requirements
 
-Building Verbs requires Rust, Bun, D-Bus and GTK 4 development headers. On Fedora, install `gtk4-devel`. On Debian or Ubuntu, install `libgtk-4-dev`.
+Building Verbs requires Rust, Bun, D-Bus and GTK 4.10+ development headers. On Fedora, install `gtk4-devel`. On Debian or Ubuntu, install `libgtk-4-dev`.
 
 ## Build from source
 
@@ -43,6 +43,7 @@ install -Dm644 broker/data/verbs-broker.service \
 install -Dm644 broker/data/nz.blair.Verbs.service \
   ~/.local/share/dbus-1/services/nz.blair.Verbs.service
 systemctl --user daemon-reload
+busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
 ```
 
 D-Bus starts `verbs-broker.service` on the first client call. If you install to a prefix other than `~/.local`, update `ExecStart` in `verbs-broker.service`.

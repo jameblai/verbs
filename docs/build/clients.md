@@ -39,8 +39,8 @@ sequenceDiagram
 import { connectClient } from "@verbs/verbs";
 
 await using client = await connectClient({
-  // Pass `name` for unsandboxed CLI clients or scripts without a systemd unit.
-  // Leave `name` out for Flatpak apps or desktop apps in their own systemd unit.
+  // Pass `name` for unsandboxed CLI clients or scripts without a desktop-matched systemd user unit.
+  // Leave `name` out for Flatpak apps or desktop apps in a desktop-matched systemd user unit.
   name: "org.example.MyClient",
 });
 ```

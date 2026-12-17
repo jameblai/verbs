@@ -23,12 +23,14 @@ and scripts, so nothing in the design is specific to AI.
 
 - **`org.freedesktop.Application` and desktop entry `Actions`.**
   `ActivateAction` takes untyped parameters and returns nothing. Desktop entry
-  actions only launch the application. Neither has descriptions, schemas,
-  results or consent. Adding those would change an interface many applications
-  already implement.
+  actions take no caller-supplied arguments; they run a fixed `Exec=` command
+  or call `ActivateAction` with an empty parameter list. Neither has
+  descriptions, schemas, results or consent. Adding those would change an
+  interface many applications already implement.
 - **GApplication actions.** The `org.gtk.Actions` interface allows at most one
-  untyped parameter, with no description and no result. Flatpak blocks
-  sandboxed callers unless they have access to the whole application.
+  parameter described only by a GVariant type signature, with no field names,
+  schema, description or result. Flatpak blocks sandboxed callers unless they
+  have access to the whole application.
 - **KRunner runners and GNOME Shell search providers.** Both return search
   results, not structured actions.
 - **MPRIS.** MPRIS defines a fixed set of media operations.
@@ -53,9 +55,10 @@ outside xdg-desktop-portal.
 
 Maintainers prefer application-to-application interfaces to follow recent
 freedesktop.org intents. An application exports a D-Bus interface on its
-`org.freedesktop.Application` path and lists it with `Implements=`. The
-application would then check its callers itself, which requires the dbus
-`Containers1` proposal, open since 2017.
+`org.freedesktop.Application` path and lists it with `Implements=`. A
+sandboxed application cannot inspect `/proc` to check its callers itself, so
+that approach requires bus-level identity such as the dbus `Containers1`
+proposal, open since 2017.
 
 Verbs follows that design for providers and adds a broker that can identify
 callers today. Because Verbs needs no upstream approval, developers can build,
@@ -132,11 +135,11 @@ against remote input requires compositor support and is future work.
 
 ## Why clients choose request IDs
 
-The bus never times out a waiting call, but GDBus, libdbus and many bindings
-time out after 25 seconds by default. A call waiting for the user often takes
-longer. Instead, the method replies at once and the broker sends the result
-later as a signal to that client alone. That pattern works with every library's
-defaults and passes the Flatpak D-Bus proxy without extra permissions.
+By default, the bus never times out a waiting call, but GDBus, libdbus and many
+bindings time out after 25 seconds by default. A call waiting for the user often
+takes longer. Instead, the method replies at once and the broker sends the
+result later as a signal to that client alone. That pattern works with every
+library's defaults and passes the Flatpak D-Bus proxy without extra permissions.
 
 Most libraries, including GDBus and zbus, drop signals that have no subscriber.
 They also do not promise to deliver a method reply before a signal sent right
@@ -151,9 +154,11 @@ a timeout, so providers implement `Invoke` as an ordinary method.
 
 ## Why action lists are dynamic
 
-App Intents, AppFunctions and Windows App Actions declare actions in static
-metadata. Verbs lists them at runtime, because the right set often depends on
-state only the application knows:
+App Intents, AppFunctions and Windows App Actions declare action schemas in
+static build or package metadata, even where apps can toggle declared actions at
+runtime. Verbs lists and replaces action definitions at runtime, because the
+right set often depends on state only the application knows and Linux has no
+single build-time metadata extractor across toolkits:
 
 - **Feature flags.** Not every user has every feature.
 - **Account and subscription.** A personal and an enterprise account may offer
@@ -208,6 +213,6 @@ The action format comes from the MCP tool definition at revision 2025-11-25.
 Because Verbs defines the format directly, later MCP revisions do not change
 it. An MCP server can act as a Verbs client and expose connected providers'
 actions as MCP tools. A bridge started by a Flatpak MCP client, or by an MCP
-client launched in its own systemd scope or service, shares that client's
-identity and connections. If the MCP client named itself with `SetName`, the
-bridge does not inherit that name and must call `SetName` itself.
+client launched in a desktop-matched systemd user scope or service, shares that
+client's identity and connections. If the MCP client named itself with
+`SetName`, the bridge does not inherit that name and must call `SetName` itself.

@@ -32,7 +32,7 @@ flowchart TD
 ### Unsandboxed apps and scripts
 
 - If the process runs inside a systemd user scope or service whose unescaped name matches an installed `.desktop` file, such as `app-gnome-org.example.Mail-1234.scope`, the broker uses that app ID.
-- Otherwise, an unsandboxed caller may call `SetName` once per D-Bus connection, before any method other than `OpenSettings`, to pick a valid D-Bus well-known name as its app ID. `SetName` requires no desktop file.
+- An unsandboxed caller may also call `SetName` once per D-Bus connection, before any method other than `OpenSettings`, to claim a valid D-Bus well-known name or override an app ID inherited from its systemd unit. `SetName` requires no desktop file.
 - Child processes inherit an app ID through Flatpak or a systemd unit, never through `SetName`. Command-line clients should call `SetName` so they do not inherit a terminal emulator's connections.
 
 ### Protecting Flatpak app IDs from spoofing

@@ -22,8 +22,8 @@ Every prompt window enforces these rules:
 
 - **Plain text only.** Provider descriptions, action names, argument values and client reasons render as plain text, never markup.
 - **Visible separation.** The window separates provider text, call arguments and the client's reason into distinct sections and labels the reason as the client's claim.
-- **500 ms input guard.** Allow is never the default button. The window ignores clicks and key presses for 500 ms after appearing or gaining focus so an accidental click meant for another window cannot approve a prompt.
-- **Control character escaping.** Unicode control, format, line separator and paragraph separator characters in categories `Cc`, `Cf`, `Zl` and `Zp` render as visible escapes such as `\u{202e}`. Prompts do not mark look-alike characters in names or values.
+- **500 ms input guard.** Allow is never the default button. The prompt buttons ignore clicks and key presses for 500 ms after the window appears or gains focus so an accidental click meant for another window cannot approve a prompt. Escape still cancels immediately.
+- **Control character escaping.** Unicode control, format, line separator and paragraph separator characters in categories `Cc`, `Cf`, `Zl` and `Zp` render as visible escapes such as `\u{202e}`, except line feeds kept as line breaks inside descriptions and client reasons. Prompts do not mark look-alike characters in names or values.
 - **Scrollable long content.** Long lists and descriptions scroll rather than clipping. The prompt shortens argument values longer than 4 KiB and shows how many bytes it omitted.
 - **Focus rules.** Call prompts never receive an activation token from the client, so a background client cannot push a call prompt on top of your work. Connection prompts may use an activation token because you trigger connecting from the client window.
 - **Accessibility.** Prompts use standard GTK 4 widgets compatible with screen readers and switch access.
@@ -48,7 +48,7 @@ Before forwarding any `always` action, the broker shows a call prompt with four 
 
 1. The client name, provider name and action name. The broker picks `title`, then `annotations.title`, then `name`.
 2. The action's `description`.
-3. The call arguments as quoted names and values, formatted exactly as sent by the client. The prompt marks any argument not declared in `inputSchema.properties`.
+3. The call arguments as quoted names and values, keeping numbers exactly as written, decoding and control-escaping strings and shortening values over 4 KiB. The prompt marks any argument not declared in `inputSchema.properties`.
 4. The client's `reason`, if provided, labelled as the client's claim.
 
 The prompt offers **Allow** and **Deny** only. The broker never contacts the provider unless you click **Allow**.

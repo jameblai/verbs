@@ -43,7 +43,7 @@ D-Bus strings carry action definitions, call arguments and call results as JSON.
 ## Implementing a client
 
 1. Watch `NameOwnerChanged` for `nz.blair.Verbs` and subscribe to `Finished`, `ActionsChanged` and `ConnectionChanged` before sending any request. Ignore signals whose sender does not match the current unique owner of `nz.blair.Verbs`.
-2. If your client is unsandboxed and has no desktop-matched systemd unit, call `SetName(app_id)` once before any other method except `OpenSettings`.
+2. If your client is unsandboxed and has no desktop-matched systemd user unit, or wants to override one inherited from its unit, call `SetName(app_id)` once before any other method except `OpenSettings`.
 3. Call a broker method, such as `ListApps`, on any connection that listens for `ActionsChanged` or `ConnectionChanged`, because the broker sends those signals directly to active client connections rather than broadcasting them.
 4. For `RequestConnection` and `Invoke`, pass a unique client-chosen `request_id`. The method replies immediately, and the broker sends exactly one `Finished(request_id, status, results)` signal to your connection when the prompt or action completes.
 5. Call `Cancel(request_id)` to abort an open request and close any pending prompt.

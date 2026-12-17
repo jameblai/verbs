@@ -19,4 +19,4 @@
 }
 ```
 
-Omit `--app-id` if your MCP client is a Flatpak or runs in its own systemd scope or service. Otherwise pass `--app-id` or set `VERBS_APP_ID`.
+Omit `--app-id` if your MCP client is a Flatpak or runs in a desktop-matched systemd user scope or service. Otherwise pass `--app-id` or set `VERBS_APP_ID`.
