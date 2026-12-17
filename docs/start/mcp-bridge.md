@@ -2,27 +2,13 @@
 title: MCP bridge
 ---
 
-# Connect an AI assistant with the MCP bridge
+# Connect your AI assistant to desktop apps
 
-`@useverbs/mcp` is a stdio MCP server that requires Node.js 22+ or Bun. It connects to the Verbs broker as a client and exposes a fixed set of MCP tools for discovering and calling approved actions from your connected desktop apps.
+The Verbs MCP bridge lets an assistant use actions that your Linux desktop apps offer. For example, you can ask it to find a note in Verbs Notes. You decide which apps the assistant can connect to, and Verbs asks for approval when an action requires it.
 
-```mermaid
-flowchart TD
-    assistant["MCP client, such as Claude or Cursor"]
-    bridge["@useverbs/mcp"]
-    broker["Verbs broker, nz.blair.Verbs"]
-    provider["Running provider app"]
+## Add Verbs to your assistant
 
-    assistant -- "MCP over stdio" --> bridge
-    bridge -- "nz.blair.Verbs1 over D-Bus" --> broker
-    broker -- "nz.blair.VerbsProvider1 over D-Bus" --> provider
-```
-
-The MCP client never talks to your desktop apps directly. The broker checks permissions, prompts you before high-risk actions and forwards approved calls to the running app.
-
-## Configure your MCP client
-
-Add a `verbs` server to your MCP client configuration:
+With [Verbs installed](/start/install) and Node.js 22 or later, add a `verbs` server to your assistant’s MCP configuration. If your assistant uses JSON for MCP settings, the entry looks like this:
 
 ```json
 {
@@ -35,29 +21,24 @@ Add a `verbs` server to your MCP client configuration:
 }
 ```
 
-### App ID and `--app-id`
+If you use Bun instead of Node.js, set `command` to `bunx` and remove `-y` from `args`.
 
-- Leave out `--app-id` if your MCP client is a Flatpak or runs in a desktop-matched systemd user scope or service. The bridge inherits the client's process app ID and shares its connections.
-- Pass `--app-id ID` or set `VERBS_APP_ID` when the MCP client runs unsandboxed without a desktop-matched systemd user unit. The bridge calls `SetName` with that app ID.
+Replace `com.example.Assistant` with the app ID you want Verbs to use for this assistant. Giving a terminal-based assistant its own ID keeps its connections separate from the terminal’s. If the assistant already runs as a Flatpak or in a systemd user scope or service tied to its desktop app, you can omit `--app-id` and the ID after it. See [how Verbs identifies apps](/concepts/identity-and-security) for details.
 
-The bridge connects to `DBUS_SESSION_BUS_ADDRESS`. If unset, it falls back to `$XDG_RUNTIME_DIR/bus` or `/run/user/<uid>/bus`.
+## Try it with an app
 
-## Tools exposed to the assistant
+1. Open a desktop app that supports Verbs, such as Verbs Notes.
+2. Ask your assistant: **“Connect to Verbs Notes and list my notes.”**
+3. Check the app and assistant named in the connection prompt, then choose **Allow** if you want to connect them.
 
-The bridge always exposes five tools:
+Your assistant can use approved actions as soon as you connect. You don’t need to restart the conversation. If it can’t find the app, make sure the app is open and try again.
 
-1. `verbs_list_apps` lists installed providers and shows whether each one is running and connected.
-2. `verbs_request_connection` asks you to connect the assistant to a provider. The assistant passes a `reason` shown in the prompt and an optional `app_id`. If the assistant omits `app_id`, the broker shows you a chooser of running providers. The result includes the connected app's ID.
-3. `verbs_search_actions` searches approved actions by `query` and/or `app_id`. To browse one app, pass `app_id` without a query. Search returns compact summaries, including each action's exact `app_id` and `action`. For another page, pass the returned `next_offset` as `offset` with the same search.
-4. `verbs_describe_action` takes `app_id` and `action` and returns the full input schema, any output schema and provider annotations, and approval instructions.
-5. `verbs_call_action` takes `app_id`, `action`, and an `arguments` object. It uses the action's current confirmation level and returns the provider's result.
+## When Verbs asks for approval
 
-After you approve a connection, the assistant can search for that app's actions immediately in the same session. The MCP tool list stays the same when connections or actions change.
+A connection lets the assistant use the app’s approved actions. That doesn’t mean every action runs without asking. The app sets a confirmation level for each action:
 
-## How confirmation levels work in the bridge
+- **No confirmation:** The action runs without asking again.
+- **Ask first:** The assistant requests approval through its interface or in chat.
+- **Always ask:** Verbs opens a desktop prompt showing what the assistant is about to do.
 
-| Confirmation level | Behaviour through `@useverbs/mcp`                                                                                                        |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`             | Runs immediately with no prompt.                                                                                                         |
-| `prompt`           | Uses MCP form elicitation if the MCP client supports it. Otherwise `verbs_describe_action` tells the assistant to ask you first in chat. |
-| `always`           | The broker opens its own GTK 4 call prompt showing the exact arguments before forwarding the call.                                       |
+You can remove a connection later in Verbs Settings. See [Connections and confirmation](/concepts/connections-and-confirmation) for more on what a connection allows.
