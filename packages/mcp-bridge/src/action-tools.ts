@@ -16,6 +16,7 @@ import {
   type ActionReference,
   type ActionSearch,
   type CatalogueAction,
+  type CatalogueError,
 } from "./catalogue.ts";
 
 const SEARCH_ACTIONS = "verbs_search_actions";
@@ -41,7 +42,7 @@ export const ACTION_TOOLS: readonly Tool[] = [
     name: SEARCH_ACTIONS,
     title: "Search actions",
     description:
-      "Search only actions from connected desktop apps. Give keywords, an app_id to browse one app, or both. Use next_offset as offset with the same query to see more. Use verbs_describe_action for the full schema.",
+      "Search the approved actions of connected desktop apps. Actions matching more keywords come first; omit query to list them all, and give app_id to stay within one app. Use next_offset as offset with the same query to see more. Use verbs_describe_action for the full schema.",
     inputSchema: {
       type: "object",
       properties: {
@@ -100,6 +101,7 @@ export const ACTION_TOOLS: readonly Tool[] = [
       },
       required: ["app_id", "action"],
     },
+    annotations: { destructiveHint: true },
   },
 ];
 
@@ -125,10 +127,6 @@ function parseActionSearch(
       new InvalidActionArguments("app_id must be a non-empty string."),
     );
   const normalisedQuery = normaliseQuery(query);
-  if (normalisedQuery === "" && appId === undefined)
-    return err(
-      new InvalidActionArguments("Give a search query or an app_id to browse."),
-    );
   if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
     return err(
       new InvalidActionArguments("offset must be a non-negative safe integer."),
@@ -186,6 +184,23 @@ function actionSummary({ app, definition }: CatalogueAction) {
   };
 }
 
+function catalogueErrorText(error: CatalogueError): string {
+  switch (error._tag) {
+    case "AppsUnavailable":
+      return `Could not list apps: ${error.detail}`;
+    case "NotConnected":
+      return `Not connected to ${error.appId}. Use verbs_list_apps to check its connection.`;
+    case "NotRunning":
+      return `${error.app.name} is not running. Ask the user to open it.`;
+    case "ActionsUnavailable":
+      return `Could not list actions for ${error.app.appId}: ${error.detail}`;
+    case "ActionUnavailable":
+      return `Action ${error.reference.action} is not available on ${error.reference.appId}. Use verbs_search_actions to check available actions.`;
+    default:
+      return casesHandled(error);
+  }
+}
+
 async function searchActions(
   client: ActionToolClient,
   args: ToolArguments,
@@ -193,7 +208,7 @@ async function searchActions(
   const parsed = parseActionSearch(args);
   if (!parsed.success) return errorResult(parsed.error.message);
   const result = await searchCatalogueActions(client, parsed.data);
-  if (!result.success) return errorResult(result.error.message);
+  if (!result.success) return errorResult(catalogueErrorText(result.error));
   return jsonResult({
     actions: result.data.actions.map((action) => {
       const description = [...(action.definition.description ?? "")];
@@ -206,8 +221,8 @@ async function searchActions(
       };
     }),
     next_offset: result.data.nextOffset,
-    ...(result.data.warnings.length > 0
-      ? { warnings: result.data.warnings }
+    ...(result.data.skipped.length > 0
+      ? { warnings: result.data.skipped.map(catalogueErrorText) }
       : {}),
   });
 }
@@ -218,11 +233,14 @@ type ActionInvoker = (
   args: ToolArguments,
 ) => Promise<CallToolResult>;
 
-async function resolveAction(client: ActionToolClient, args: ToolArguments) {
+async function resolveAction(
+  client: ActionToolClient,
+  args: ToolArguments,
+): Promise<Result<CatalogueAction, string>> {
   const reference = parseActionReference(args);
-  return reference.success
-    ? lookupCatalogueAction(client, reference.data)
-    : reference;
+  if (!reference.success) return err(reference.error.message);
+  const action = await lookupCatalogueAction(client, reference.data);
+  return action.success ? action : err(catalogueErrorText(action.error));
 }
 
 function approvalInstructions(
@@ -249,7 +267,7 @@ async function describeAction(
   canElicit: boolean,
 ): Promise<CallToolResult> {
   const target = await resolveAction(client, args);
-  if (!target.success) return errorResult(target.error.message);
+  if (!target.success) return errorResult(target.error);
   const { definition } = target.data;
   const summary = actionSummary(target.data);
   return jsonResult({
@@ -277,7 +295,7 @@ async function invokeAction(
   const target = await resolveAction(client, args);
   return target.success
     ? invoke(target.data, input)
-    : errorResult(target.error.message);
+    : errorResult(target.error);
 }
 
 export function callActionTool(

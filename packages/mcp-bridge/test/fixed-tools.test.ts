@@ -135,10 +135,13 @@ test("the same MCP session can discover and call a newly connected action withou
   });
 });
 
-test("search requires keywords unless browsing one app", async () => {
+test("search without keywords lists every action", async () => {
   await withBridge(makeBroker(), async (mcp) => {
-    for (const query of [undefined, "", " \t ", "-", "___", "_- _-"])
-      expect((await search(mcp, { query })).isError).toBe(true);
+    for (const query of [undefined, "", " \t ", "_- _-"])
+      expect((await search(mcp, { query })).structuredContent).toMatchObject({
+        actions: [notesRef],
+        next_offset: null,
+      });
     expect(
       (await search(mcp, { app_id: notesId })).structuredContent,
     ).toMatchObject({ actions: [notesRef], next_offset: null });
@@ -148,7 +151,7 @@ test("search requires keywords unless browsing one app", async () => {
   });
 });
 
-test("search ranks exact names first, requires every word, and pages ties by name", async () => {
+test("search matches any keyword, puts more matches first, and pages ties by name", async () => {
   const broker = makeBroker({
     listActions: async () =>
       ok([
@@ -158,31 +161,30 @@ test("search ranks exact names first, requires every word, and pages ties by nam
           annotations: { title: "List Notes" },
         },
         { ...notesAction, name: "a_read", title: "List Notes" },
-        notesAction,
-        {
-          ...notesAction,
-          name: "archive_note",
-          description: "Archive without matching the other keyword",
-        },
+        { ...notesAction, name: "send_email", description: "Send an email" },
+        { ...notesAction, name: "archive_note", description: "Archive it" },
       ]),
   });
   await withBridge(broker, async (mcp) => {
     expect(
-      (await search(mcp, { query: "LIST_NOTES", limit: 1 })).structuredContent,
-    ).toMatchObject({ actions: [notesRef], next_offset: 1 });
+      (await search(mcp, { query: "send message" })).structuredContent,
+    ).toMatchObject({ actions: [{ action: "send_email" }] });
     expect(
-      (await search(mcp, { query: "list notes", offset: 1 })).structuredContent,
+      (await search(mcp, { query: "LIST_NOTES", limit: 2 })).structuredContent,
     ).toMatchObject({
       actions: [
         { action: "a_read" },
         { action: "z_read", title: "List Notes" },
       ],
-      next_offset: null,
+      next_offset: 2,
     });
+    expect(
+      (await search(mcp, { query: "nothing matches" })).structuredContent,
+    ).toMatchObject({ actions: [], next_offset: null });
   });
 });
 
-test("search skips stopped apps and reports partial broker failures", async () => {
+test("search warns about stopped apps and partial broker failures", async () => {
   const otherId = "org.example.Other";
   const stoppedId = "org.example.Stopped";
   const denied = new AccessDenied("ListActions", "connection changed");
@@ -201,7 +203,10 @@ test("search skips stopped apps and reports partial broker failures", async () =
       (await search(mcp, { query: "notes" })).structuredContent,
     ).toMatchObject({
       actions: [notesRef],
-      warnings: [expect.stringContaining(otherId)],
+      warnings: [
+        expect.stringContaining("Stopped is not running"),
+        expect.stringContaining(otherId),
+      ],
     });
     expect((await search(mcp, { app_id: otherId })).isError).toBe(true);
     const stopped = await search(mcp, { app_id: stoppedId });

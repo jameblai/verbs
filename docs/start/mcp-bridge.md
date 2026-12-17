@@ -54,6 +54,8 @@ The bridge exposes five tools:
 
 After you approve a connection, the assistant can find and call the app's actions in the same session. The MCP tool list does not change.
 
+Because every action goes through `verbs_call_action`, your MCP client sees one tool for all of them. If you tell the client to always allow that tool, it no longer asks before any action. Actions at the `always` level still show the system prompt, and `prompt` actions still ask through elicitation when the client supports it.
+
 ## How confirmation levels work in the bridge
 
 | Confirmation level | Behaviour through `@useverbs/mcp`                                                                                                   |
