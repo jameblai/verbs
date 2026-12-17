@@ -20,10 +20,11 @@ Verbs Notes saves notes to `notes.json` in `~/.config/Verbs Notes`.
 
 ## Run the demo
 
-Run these commands from the repository root inside a Linux desktop session:
+Run these commands from the repository root inside a Linux desktop session (requires Rust, Bun, D-Bus and GTK 4.10+ development headers):
 
 ```sh
 bun install
+bun run --cwd packages/verbs build
 cargo build
 ```
 
@@ -40,11 +41,9 @@ bun run --cwd examples/notes install-desktop
 bun run --cwd examples/notes start
 ```
 
-Call actions from a third terminal using the CLI:
+[Install the CLI](/start/cli), then call actions from a third terminal. If you’re using Bun without Node.js, replace `verbs` with `bunx --bun @useverbs/cli@latest` throughout the demo.
 
 ```sh
-alias verbs="bun $PWD/packages/cli/src/main.ts"
-
 # 1. Connect to Verbs Notes (opens the GTK 4 connection prompt)
 verbs connect nz.blair.VerbsNotes --reason "Try the demo"
 

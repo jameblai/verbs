@@ -8,6 +8,7 @@ Run from the repository root inside a Linux desktop session:
 
 ```sh
 bun install
+bun run --cwd packages/verbs build
 cargo build
 target/debug/verbs-broker
 ```

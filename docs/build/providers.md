@@ -25,6 +25,12 @@ The broker handles access control and user prompts for your provider. `@useverbs
 
 ## Define actions with Zod 4.2+
 
+Install the SDK and Zod in your provider project:
+
+```sh
+npm install @useverbs/sdk 'zod@^4.2'
+```
+
 Use `defineAction` to pair a schema with a handler. Every action has an `input` schema with an object root and a `confirmation` level of `"none"`, `"prompt"` or `"always"`. If you omit `confirmation`, it defaults to `"always"`.
 
 ```ts
@@ -179,7 +185,7 @@ app.whenReady().then(async () => {
 });
 ```
 
-When bundling `@useverbs/sdk` for Node or Electron, mark `x11` as external, for example with `bun build --external x11`. The package connects to `busAddress` if passed, then `DBUS_SESSION_BUS_ADDRESS`, `$XDG_RUNTIME_DIR/bus` or `/run/user/<uid>/bus`.
+When bundling `@useverbs/sdk` for Node or Electron, mark `x11` as external, for example with `esbuild --external:x11` or `bun build --external x11`. The package connects to `busAddress` if passed, then `DBUS_SESSION_BUS_ADDRESS`, `$XDG_RUNTIME_DIR/bus` or `/run/user/<uid>/bus`.
 
 ## Other schema libraries
 

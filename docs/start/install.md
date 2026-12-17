@@ -12,7 +12,7 @@ Verbs has three Rust binaries that run in your Linux user session:
 
 ## Requirements
 
-Building Verbs requires Rust, Bun, D-Bus and GTK 4.10+ development headers. On Fedora, install `gtk4-devel`. On Debian or Ubuntu, install `libgtk-4-dev`.
+Building the Rust binaries requires Rust, D-Bus and GTK 4.10+ development headers. On Fedora, install `gtk4-devel`. On Debian or Ubuntu, install `libgtk-4-dev`.
 
 ## Build from source
 
@@ -21,7 +21,6 @@ Clone the repository and build the workspace:
 ```sh
 git clone https://git.blair.nz/jamesblair/verbs
 cd verbs
-bun install
 cargo build --release
 ```
 
@@ -48,10 +47,11 @@ busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DB
 
 D-Bus starts `verbs-broker.service` on the first client call. If you install to a prefix other than `~/.local`, update `ExecStart` in `verbs-broker.service`.
 
-Verify that the broker starts on demand by opening the settings window:
+Verify that the broker starts on demand by opening the settings window with the [published CLI](/start/cli):
 
 ```sh
-bun packages/cli/src/main.ts settings
+npx @useverbs/cli@latest settings       # Node.js 22+
+bunx --bun @useverbs/cli@latest settings # Bun, no Node.js required
 ```
 
 ## Run the broker manually during development
