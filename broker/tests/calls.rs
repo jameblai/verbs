@@ -92,7 +92,8 @@ async fn invoke_checks_arguments_against_the_conformance_cases() {
     let _bus = bus_name_lock().await;
     let (env, p) = mail_env(Answer::Allow).await;
     let mut c = connected_client(&env, ASSISTANT).await;
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../spec/conformance/arguments.json");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../interfaces/conformance/arguments.json");
     let doc: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     for (n, case) in doc["cases"].as_array().unwrap().iter().enumerate() {
         let args = case["arguments"].as_str().unwrap();

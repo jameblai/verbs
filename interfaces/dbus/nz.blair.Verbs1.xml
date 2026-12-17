@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <!--
-  Verbs 0.1 draft. See spec/verbs.md.
+  Verbs broker D-Bus interface (version 1).
 -->
 <node xmlns:doc="http://www.freedesktop.org/dbus/1.0/doc.dtd">
   <!--
@@ -226,7 +226,7 @@
         OpenSettings:
 
         Shows the broker's settings window, where the user can see and remove
-        connections, as defined in Section 6.3. Any caller may call it,
+        connections. Any caller may call it,
         including one with an empty app ID. While the window is open, further
         calls bring it forward instead of opening another. It does not count
         as the first method call for ``SetName``.

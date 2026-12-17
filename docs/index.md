@@ -3,21 +3,24 @@ layout: home
 
 hero:
   name: Verbs
-  text: Desktop actions for Linux
-  tagline: Linux desktop applications expose actions over D-Bus through a user-session broker.
+  text: Let AI assistants use your Linux apps
+  tagline: Connect assistants and scripts to desktop apps with type-safe actions.
+  image:
+    src: /screenshots/call-prompt.png
+    alt: Call prompt asking whether to allow Claude to use Send email in Mail, showing the provider description, exact arguments and client reason
   actions:
     - theme: brand
-      text: Read the specification
-      link: /verbs
+      text: Get started
+      link: /start/install
     - theme: alt
-      text: Rationale
-      link: /rationale
+      text: Build a provider
+      link: /build/providers
 
 features:
-  - title: Local-first actions
-    details: Applications expose typed actions with JSON Schemas over D-Bus through their existing local session.
-  - title: Brokered consent
-    details: A user-session broker identifies clients, manages connections and prompts before high-risk calls.
+  - title: Use local apps
+    details: Assistants call actions in your Linux apps through the broker, with no cloud server or second sign-in.
+  - title: System prompts
+    details: The broker asks you before an assistant connects to an app, and again before high-risk actions run.
   - title: Shared across clients
-    details: AI assistants, launchers, voice control and scripts use the same actions without tying an application to one client.
+    details: Expose actions once with @verbs/verbs for AI assistants and shell scripts.
 ---

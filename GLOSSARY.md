@@ -2,8 +2,8 @@
 
 Verbs lets Linux desktop applications offer **actions** to programs acting on
 the user's behalf, such as AI assistants, through a **broker** that asks the
-user before high-risk actions run. "Verbs" is only the project's name. The
-terms table in [spec/verbs.md](spec/verbs.md#1-conventions) is normative.
+user before high-risk actions run. "Verbs" is only the project's name. Use the
+terms below consistently across code and documentation.
 
 ## Language
 

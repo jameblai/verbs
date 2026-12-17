@@ -1,12 +1,81 @@
-.VPHero .text {
-  max-width: none;
-  text-wrap: balance;
-}
-
 .VPHero .tagline {
   text-wrap: balance;
 }
 
+.VPHero.has-image .image {
+  margin: 0 0 32px;
+}
+
+.VPHero.has-image .image-container {
+  width: auto;
+  height: auto;
+  transform: none;
+}
+
+.VPHero.has-image .image-src {
+  position: static;
+  transform: none;
+  margin: 0 auto;
+  width: 260px;
+  max-width: 100%;
+  max-height: none;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--vp-c-divider);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+
+@media (min-width: 960px) {
+  .VPContent.is-home {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .VPContent.is-home .VPHome {
+    margin-bottom: 0;
+  }
+
+  .VPContent.is-home .VPHero {
+    margin-top: 0;
+    padding-top: 48px;
+  }
+
+  .VPContent.is-home .VPFeatures {
+    padding-bottom: 48px;
+  }
+
+  .VPHero.has-image .image {
+    margin: 0;
+  }
+
+  .VPHero.has-image .image-container {
+    width: 100%;
+    height: 100%;
+    justify-content: flex-end;
+    align-items: center;
+  }
+
+  .VPHero.has-image .image-src {
+    margin: 0;
+  }
+}
+
 .VPFeature .details {
   text-wrap: pretty;
+}
+
+.vp-doc td code {
+  white-space: nowrap;
+}
+
+.vp-doc img[src^="/screenshots/"] {
+  display: block;
+  max-width: 460px;
+  width: 100%;
+  height: auto;
+  margin: 1.25rem 0;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }

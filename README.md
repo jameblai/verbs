@@ -2,7 +2,7 @@
 
 # Verbs
 
-Experimental spec for Linux desktop apps to expose actions to AI assistants.
+Connect assistants and scripts to Linux desktop apps with type-safe actions.
 
 [Documentation](https://verbs.blair.nz)
 
@@ -10,8 +10,7 @@ Experimental spec for Linux desktop apps to expose actions to AI assistants.
 
 ## Getting started
 
-Building and checking Verbs requires Bun, Rust, GTK 4 development files and
-D-Bus.
+Building and checking Verbs requires Bun, Rust, GTK 4 development headers and D-Bus.
 
 ```sh
 bun install

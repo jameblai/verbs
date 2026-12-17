@@ -1,38 +1,22 @@
 # Verbs Notes
 
-Verbs Notes is a demo Electron notes application that acts as a Verbs provider
-with app ID `nz.blair.VerbsNotes`.
+Verbs Notes is a demo Electron notes app that acts as a Verbs provider with app ID `nz.blair.VerbsNotes`. See [the Notes demo docs](../../docs/start/notes-demo.md) for the full walkthrough.
 
-| Action                                                               | Level    | Reason                   |
-| -------------------------------------------------------------------- | -------- | ------------------------ |
-| `list_notes`, `read_note`, `search_notes`                            | `none`   | Read-only                |
-| `create_note`, `move_to_trash`, `restore_note`                       | `prompt` | Undoable change          |
-| `edit_note`                                                          | `always` | Overwrites text          |
-| `empty_trash`                                                        | `always` | Permanent deletion       |
-| `share_note`, available when you check **Enable sharing** in the app | `always` | Simulated external share |
+## Quick start
 
-The application saves notes to `notes.json` in `~/.config/Verbs Notes`.
-
-## Running
-
-Run these commands from the repository root in a Linux desktop session:
+Run from the repository root inside a Linux desktop session:
 
 ```sh
 bun install
 cargo build
 target/debug/verbs-broker
+```
+
+In a second terminal:
+
+```sh
 bun run --cwd examples/notes install-desktop
 bun run --cwd examples/notes start
 ```
 
-Call actions with the CLI:
-
-```sh
-alias verbs="bun $PWD/packages/cli/src/main.ts"
-verbs connect nz.blair.VerbsNotes --reason "Try the demo"
-verbs call nz.blair.VerbsNotes create_note --arg title=Groceries --arg body=Milk
-verbs call nz.blair.VerbsNotes list_notes
-verbs call nz.blair.VerbsNotes empty_trash
-```
-
-Run `bun run --cwd examples/notes uninstall-desktop` to remove the desktop file.
+Remove the desktop file with `bun run --cwd examples/notes uninstall-desktop`.
