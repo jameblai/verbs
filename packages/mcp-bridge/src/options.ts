@@ -11,7 +11,7 @@ export class InvalidCommandLine extends Error {
 
 export const USAGE = `Usage: verbs-mcp [--app-id ID]
 
-Serves the actions of connected Verbs providers as MCP tools over stdio.
+Serves fixed MCP tools for discovering and calling Verbs actions over stdio.
 
   --app-id ID   Call SetName with ID, the MCP client's app ID. Needed when
                 the MCP client is not a Flatpak and does not run in a systemd

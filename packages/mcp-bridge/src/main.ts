@@ -23,7 +23,7 @@ const client = await connectClient(
   warn(`cannot connect to Verbs: ${String(error)}`);
   return process.exit(1);
 });
-const server = createBridgeServer(client, warn);
+const server = createBridgeServer(client);
 process.stdin.on("end", () => {
   void server.close().then(() => client.close());
 });

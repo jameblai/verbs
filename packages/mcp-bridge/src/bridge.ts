@@ -7,14 +7,9 @@ import {
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { Client } from "@useverbs/sdk";
-import type { PromptAsker } from "./action-tool.ts";
+import { ACTION_TOOLS, callActionTool } from "./action-tools.ts";
 import { callResult, errorResult } from "./call-result.ts";
-import {
-  EMPTY_CATALOG,
-  loadCatalog,
-  type Catalog,
-  type ToolTarget,
-} from "./catalog.ts";
+import { actionTitle, type CatalogueAction } from "./catalogue.ts";
 import { callManagementTool, MANAGEMENT_TOOLS } from "./management-tools.ts";
 
 type UserAnswer =
@@ -22,30 +17,21 @@ type UserAnswer =
   | { readonly _tag: "Declined" }
   | { readonly _tag: "AskFailed"; readonly cause: unknown };
 
-export function createBridgeServer(
-  client: Client,
-  warn: (message: string) => void,
-): Server {
+type BridgeClient = Pick<
+  Client,
+  "listApps" | "requestConnection" | "chooseApp" | "listActions" | "invoke"
+>;
+
+/** Serve the fixed MCP tools without caching the action catalogue in the session. */
+export function createBridgeServer(client: BridgeClient): Server {
   const server = new Server(
     { name: "verbs-mcp", version: "0.1.0" },
-    { capabilities: { tools: { listChanged: true } } },
+    { capabilities: { tools: {} } },
   );
-  const promptAsker = (): PromptAsker =>
-    server.getClientCapabilities()?.elicitation?.form === undefined
-      ? "assistant"
-      : "bridge";
-  let latest: Catalog = EMPTY_CATALOG;
-  const refresh = async (): Promise<Catalog> => {
-    const catalog = await loadCatalog(client, promptAsker(), warn);
-    if (!catalog.success) {
-      warn(`could not list apps: ${catalog.error.message}`);
-      return EMPTY_CATALOG;
-    }
-    latest = catalog.data;
-    return catalog.data;
-  };
+  const canElicit = (): boolean =>
+    server.getClientCapabilities()?.elicitation?.form !== undefined;
   const askUser = async (
-    target: ToolTarget,
+    { app, definition }: CatalogueAction,
     args: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
   ): Promise<UserAnswer> => {
@@ -53,7 +39,7 @@ export function createBridgeServer(
       const answer = await server.elicitInput(
         {
           mode: "form",
-          message: `Allow the assistant to call "${target.title}" (${target.action}) of ${target.appName} (${target.appId}) with these arguments?\n\n${JSON.stringify(args, null, 2)}`,
+          message: `Allow the assistant to call "${actionTitle(definition)}" (${definition.name}) of ${app.name} (${app.appId}) with these arguments?\n\n${JSON.stringify(args, null, 2)}`,
           requestedSchema: { type: "object", properties: {} },
         },
         { signal },
@@ -66,11 +52,13 @@ export function createBridgeServer(
     }
   };
   const callAction = async (
-    target: ToolTarget,
+    target: CatalogueAction,
     args: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
   ): Promise<CallToolResult> => {
-    if (target.confirmation === "prompt" && promptAsker() === "bridge") {
+    if (signal.aborted)
+      return errorResult("Action call cancelled before invocation.");
+    if (target.definition.confirmation === "prompt" && canElicit()) {
       const answer = await askUser(target, args, signal);
       switch (answer._tag) {
         case "Approved":
@@ -85,16 +73,18 @@ export function createBridgeServer(
           );
       }
     }
+    if (signal.aborted)
+      return errorResult("Action call cancelled before invocation.");
     const outcome = await client.invoke(
-      target.appId,
-      target.action,
+      target.app.appId,
+      target.definition.name,
       JSON.stringify(args),
       { signal },
     );
-    return callResult(outcome, target.appName);
+    return callResult(outcome, target.app.name);
   };
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...MANAGEMENT_TOOLS, ...(await refresh()).tools],
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: [...MANAGEMENT_TOOLS, ...ACTION_TOOLS],
   }));
   server.setRequestHandler(
     CallToolRequestSchema,
@@ -102,27 +92,19 @@ export function createBridgeServer(
       const args = params.arguments ?? {};
       const management = callManagementTool(client, params.name, args, signal);
       if (management) return management;
-      const target =
-        latest.targets.get(params.name) ??
-        (await refresh()).targets.get(params.name);
-      if (!target)
-        throw new McpError(
-          ErrorCode.InvalidParams,
-          `Unknown tool: ${params.name}`,
-        );
-      return callAction(target, args, signal);
+      const action = callActionTool(
+        client,
+        params.name,
+        args,
+        canElicit(),
+        (target, input) => callAction(target, input, signal),
+      );
+      if (action) return action;
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `Unknown tool: ${params.name}`,
+      );
     },
   );
-  const announce = (): void => {
-    server
-      .sendToolListChanged()
-      .catch((error: unknown) =>
-        warn(`could not announce changed tools: ${String(error)}`),
-      );
-  };
-  client
-    .on("actionsChanged", announce)
-    .on("connectionChanged", announce)
-    .on("brokerChanged", announce);
   return server;
 }

@@ -4,10 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import {
-  ElicitRequestSchema,
-  ToolListChangedNotificationSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import {
   connectClient,
   createProvider,
@@ -26,7 +23,12 @@ const BROKER =
   process.env["VERBS_BROKER"] ??
   join(import.meta.dir, "../../../target/debug/verbs-broker");
 const NOTES = "org.example.Notes";
-const tool = (action: string) => `org_example_Notes__${action}`;
+const ASSISTANT = "org.example.Assistant";
+const actionRef = (action: string) => ({ app_id: NOTES, action });
+const actionCall = (action: string, args: Record<string, unknown> = {}) => ({
+  name: "verbs_call_action",
+  arguments: { ...actionRef(action), arguments: args },
+});
 let archived = 0;
 
 const actions = {
@@ -110,11 +112,7 @@ describeDBus("verbs-mcp over stdio", () => {
   const bridgeTransport = () =>
     new StdioClientTransport({
       command: process.execPath,
-      args: [
-        join(import.meta.dir, "../src/main.ts"),
-        "--app-id",
-        "org.example.Assistant",
-      ],
+      args: [join(import.meta.dir, "../src/main.ts"), "--app-id", ASSISTANT],
       env: Object.fromEntries(
         Object.entries(process.env).flatMap(([key, value]) =>
           value === undefined ? [] : [[key, value]],
@@ -122,8 +120,6 @@ describeDBus("verbs-mcp over stdio", () => {
       ),
       stderr: "inherit",
     });
-  let listChanges = 0;
-
   const startVerbs = async (prompter: string): Promise<void> => {
     provider = await createProvider({ appId: NOTES, actions });
     broker = Bun.spawn(
@@ -150,13 +146,12 @@ describeDBus("verbs-mcp over stdio", () => {
     broker?.kill("SIGTERM");
     await broker?.exited;
   };
-  const changeAfter = async (step: () => Promise<unknown>): Promise<void> => {
-    const before = listChanges;
-    await step();
-    await until(async () => listChanges > before);
-  };
   const call = (name: string, args: Record<string, unknown> = {}) =>
     mcp.callTool({ name, arguments: args });
+  const callAction = (action: string, args?: Record<string, unknown>) =>
+    mcp.callTool(actionCall(action, args));
+  const describeAction = (action: string) =>
+    call("verbs_describe_action", actionRef(action));
 
   beforeAll(async () => {
     mkdirSync(join(dir, "data/applications"), { recursive: true });
@@ -165,9 +160,6 @@ describeDBus("verbs-mcp over stdio", () => {
       desktopEntry({ appId: NOTES, name: "Notes", exec: ["true"] }),
     );
     await startVerbs("fixed:allow");
-    mcp.setNotificationHandler(ToolListChangedNotificationSchema, () => {
-      listChanges++;
-    });
     await mcp.connect(bridgeTransport());
     await asker.connect(bridgeTransport());
   });
@@ -180,15 +172,23 @@ describeDBus("verbs-mcp over stdio", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("lists only the management tools before connecting", async () => {
+  test("lists the fixed tools before connecting without exposing unapproved actions", async () => {
     const { tools } = await mcp.listTools();
     expect(tools.map((t) => t.name)).toEqual([
       "verbs_list_apps",
       "verbs_request_connection",
+      "verbs_search_actions",
+      "verbs_describe_action",
+      "verbs_call_action",
     ]);
+    expect(mcp.getServerCapabilities()?.tools?.listChanged).toBeUndefined();
     expect(textOf(await call("verbs_list_apps"))).toContain(
       "Notes (org.example.Notes), not connected, running",
     );
+    expect(
+      (await call("verbs_search_actions", { query: "search" }))
+        .structuredContent,
+    ).toEqual({ actions: [], next_offset: null });
   });
 
   test("refuses connection requests with malformed arguments", async () => {
@@ -201,60 +201,98 @@ describeDBus("verbs-mcp over stdio", () => {
     expect(noReason.isError).toBe(true);
   });
 
-  test("connects on request and announces the new tools", async () => {
-    await changeAfter(async () => {
-      const result = await call("verbs_request_connection", {
-        app_id: NOTES,
-        reason: "To find notes",
-      });
-      expect(result.isError).toBeUndefined();
+  test("connects, discovers, describes and calls an action in one MCP session", async () => {
+    const before = await mcp.listTools();
+    const result = await call("verbs_request_connection", {
+      app_id: NOTES,
+      reason: "To find notes",
     });
-    const { tools } = await mcp.listTools();
-    expect(tools.map((t) => t.name).toSorted()).toEqual(
-      [
-        "verbs_list_apps",
-        "verbs_request_connection",
-        ...Object.keys(actions).map(tool),
-      ].toSorted(),
-    );
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toEqual({ app_id: NOTES });
+    const found = await call("verbs_search_actions", {
+      app_id: NOTES,
+      query: "search",
+    });
+    expect(found.structuredContent).toMatchObject({
+      actions: [actionRef("search")],
+      next_offset: null,
+    });
+    expect((await describeAction("search")).structuredContent).toMatchObject({
+      ...actionRef("search"),
+      input_schema: { type: "object", required: ["query"] },
+    });
     expect(
-      tools.find((t) => t.name === tool("archive"))?.description,
-    ).toStartWith("Ask the user for permission");
+      (await callAction("search", { query: "test" })).structuredContent,
+    ).toEqual({ ids: ["note:test"] });
+    expect(await mcp.listTools()).toEqual(before);
+  }, 15_000);
+
+  test("saved action references cannot be described or called after revocation", async () => {
+    const saved = actionRef("search");
+    await using connectionOwner = await connectClient({ name: ASSISTANT });
+    try {
+      expect((await connectionOwner.disconnect(NOTES)).success).toBe(true);
+      expect((await call("verbs_describe_action", saved)).isError).toBe(true);
+      expect(
+        (
+          await call("verbs_call_action", {
+            ...saved,
+            arguments: { query: "test" },
+          })
+        ).isError,
+      ).toBe(true);
+    } finally {
+      expect(
+        (
+          await call("verbs_request_connection", {
+            app_id: NOTES,
+            reason: "Reconnect for subsequent tests",
+          })
+        ).isError,
+      ).toBeUndefined();
+    }
   }, 15_000);
 
   test("passes results through, including the provider's errors", async () => {
-    expect(await call(tool("search"), { query: "milk" })).toEqual({
+    expect(await callAction("search", { query: "milk" })).toEqual({
       content: [{ type: "text", text: '{"ids":["note:milk"]}' }],
       structuredContent: { ids: ["note:milk"] },
     });
-    expect(await call(tool("share"), { to: "ada" })).toEqual({
+    expect(await callAction("share", { to: "ada" })).toEqual({
       content: [{ type: "text", text: "shared with ada" }],
     });
-    expect(await call(tool("broken"))).toEqual({
+    expect(await callAction("broken")).toEqual({
       content: [{ type: "text", text: "disk full" }],
       isError: true,
     });
   });
 
   test("without elicitation the assistant is told to ask, and a prompt-level call runs at once", async () => {
+    expect((await describeAction("archive")).structuredContent).toMatchObject({
+      confirmation: "prompt",
+      approval: expect.stringContaining("Ask the user in chat"),
+    });
     const before = archived;
-    expect(await call(tool("archive"))).toEqual({
+    expect(await callAction("archive")).toEqual({
       content: [{ type: "text", text: "archived" }],
     });
     expect(archived).toBe(before + 1);
   });
 
   test("with elicitation the bridge asks the user before a prompt-level call", async () => {
-    const { tools } = await asker.listTools();
-    expect(
-      tools.find((t) => t.name === tool("archive"))?.description,
-    ).toStartWith("Calling this tool asks the user for permission first.");
+    const described = await asker.callTool({
+      name: "verbs_describe_action",
+      arguments: actionRef("archive"),
+    });
+    expect(described.structuredContent).toMatchObject({
+      confirmation: "prompt",
+      approval: expect.stringContaining("via MCP form elicitation"),
+    });
     const before = archived;
     const asked = elicitations.length;
-    const declined = await asker.callTool({
-      name: tool("archive"),
-      arguments: { note: "n1" },
-    });
+    const declined = await asker.callTool(
+      actionCall("archive", { note: "n1" }),
+    );
     expect(declined.isError).toBe(true);
     expect(archived).toBe(before);
     expect(elicitations).toHaveLength(asked + 1);
@@ -262,55 +300,56 @@ describeDBus("verbs-mcp over stdio", () => {
     for (const part of ["archive", "Notes", NOTES, '"note": "n1"'])
       expect(message).toContain(part);
     elicitationAnswer = "accept";
-    expect(
-      await asker.callTool({ name: tool("archive"), arguments: {} }),
-    ).toEqual({ content: [{ type: "text", text: "archived" }] });
+    expect(await asker.callTool(actionCall("archive"))).toEqual({
+      content: [{ type: "text", text: "archived" }],
+    });
     expect(archived).toBe(before + 1);
-    await asker.callTool({ name: tool("search"), arguments: { query: "x" } });
+    await asker.callTool(actionCall("search", { query: "x" }));
     expect(elicitations).toHaveLength(asked + 2);
   });
 
   test("a cancelled call ends at once and leaves the bridge usable", async () => {
     const abort = new AbortController();
-    const slow = mcp.callTool(
-      { name: tool("slow"), arguments: {} },
-      undefined,
-      {
-        signal: abort.signal,
-      },
-    );
+    const slow = mcp.callTool(actionCall("slow"), undefined, {
+      signal: abort.signal,
+    });
     await Bun.sleep(100);
     abort.abort();
     await expect(slow).rejects.toThrow();
     expect(
-      (await call(tool("search"), { query: "x" })).isError,
+      (await callAction("search", { query: "x" })).isError,
     ).toBeUndefined();
   });
 
   test("unknown tools are protocol errors", async () => {
-    await expect(call(tool("nope"))).rejects.toThrow(/Unknown tool/);
+    await expect(call("org_example_Notes__search")).rejects.toThrow(
+      /Unknown tool/,
+    );
   });
 
-  test("announces changed actions", async () => {
+  test("looks up changed actions without changing the MCP tool list", async () => {
+    const before = await mcp.listTools();
     const { archive: _archive, ...rest } = actions;
-    await changeAfter(async () => provider?.setActions(rest));
-    const { tools } = await mcp.listTools();
-    expect(tools.map((t) => t.name)).not.toContain(tool("archive"));
+    await provider?.setActions(rest);
+    await until(async () => (await describeAction("archive")).isError === true);
+    expect(await mcp.listTools()).toEqual(before);
   }, 15_000);
 
   test("a denied call is an error result, and the bridge survives a broker restart", async () => {
-    await changeAfter(async () => {
-      await stopVerbs();
-      await startVerbs("fixed:deny");
-    });
-    const result = await call(tool("share"), { to: "ada" });
+    await stopVerbs();
+    await startVerbs("fixed:deny");
+    await until(async () => !(await describeAction("share")).isError);
+    const result = await callAction("share", { to: "ada" });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("The user denied this call");
   }, 20_000);
 
   test("a call to a provider that stopped is an error result", async () => {
-    await changeAfter(async () => provider?.close());
-    const result = await call(tool("search"), { query: "x" });
+    await provider?.close();
+    await until(async () =>
+      textOf(await call("verbs_list_apps")).includes("not running"),
+    );
+    const result = await callAction("search", { query: "x" });
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain("Notes is not running");
   }, 15_000);

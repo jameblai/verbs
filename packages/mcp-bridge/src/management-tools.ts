@@ -19,7 +19,7 @@ export const MANAGEMENT_TOOLS: readonly Tool[] = [
     name: LIST_APPS,
     title: "List apps",
     description:
-      "Lists the desktop apps that offer actions, and whether you are connected to each. The actions of connected apps are your other tools.",
+      "Lists the desktop apps that offer actions, and whether you are connected to each. Use verbs_search_actions to discover approved actions for connected apps.",
     inputSchema: { type: "object", properties: {} },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -27,7 +27,7 @@ export const MANAGEMENT_TOOLS: readonly Tool[] = [
     name: REQUEST_CONNECTION,
     title: "Connect to an app",
     description:
-      "Asks the user to connect you to a desktop app, so that its actions become tools. The system shows the user a prompt with your reason; the user may deny it.",
+      "Asks the user to connect you to a desktop app, so that you can discover and call its actions. The system shows the user a prompt with your reason; the user may deny it.",
     inputSchema: {
       type: "object",
       properties: {
@@ -48,11 +48,16 @@ export const MANAGEMENT_TOOLS: readonly Tool[] = [
   },
 ];
 
+type ManagementClient = Pick<
+  Client,
+  "listApps" | "requestConnection" | "chooseApp"
+>;
+
 const text = (value: string): CallToolResult => ({
   content: [{ type: "text", text: value }],
 });
 
-async function listApps(client: Client): Promise<CallToolResult> {
+async function listApps(client: ManagementClient): Promise<CallToolResult> {
   const apps = await client.listApps();
   if (!apps.success)
     return errorResult(`Could not list apps: ${apps.error.message}`);
@@ -141,7 +146,7 @@ function connectionFailureText(
 }
 
 async function requestConnection(
-  client: Client,
+  client: ManagementClient,
   args: Readonly<Record<string, unknown>>,
   signal: AbortSignal,
 ): Promise<CallToolResult> {
@@ -153,14 +158,18 @@ async function requestConnection(
       ? await client.requestConnection(target.appId, { reason, signal })
       : await client.chooseApp(reason, { signal });
   return connected.success
-    ? text(
-        `Connected to ${connected.data.appId}. Its approved actions are now tools.`,
-      )
+    ? {
+        ...text(
+          `Connected to ${connected.data.appId}. Use verbs_search_actions with app_id ${connected.data.appId} to find its approved actions.`,
+        ),
+        structuredContent: { app_id: connected.data.appId },
+      }
     : errorResult(connectionFailureText(connected.error));
 }
 
+/** Route a fixed tool for app discovery or connection consent. */
 export function callManagementTool(
-  client: Client,
+  client: ManagementClient,
   name: string,
   args: Readonly<Record<string, unknown>>,
   signal: AbortSignal,
