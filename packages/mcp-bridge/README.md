@@ -1,6 +1,6 @@
 # @useverbs/mcp
 
-`@useverbs/mcp` is a stdio MCP server. It lets assistants find and call approved actions in connected apps. It requires Node.js 22+ or Bun. See [the MCP bridge docs](https://verbs.blair.nz/start/mcp-bridge) for setup.
+`@useverbs/mcp` is a stdio MCP server. It lets assistants find and call approved actions in connected apps. It requires Node.js 22+ or Bun. See [the MCP bridge docs](https://verbs.blair.nz/start/mcp-bridge.html) for setup.
 
 ## Configuration
 

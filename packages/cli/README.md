@@ -1,6 +1,6 @@
 # @useverbs/cli
 
-`@useverbs/cli` is a command-line Verbs client for scripts and testing. It connects to the [Verbs broker](https://verbs.blair.nz/start/install) in your Linux desktop session. See [the CLI docs](https://verbs.blair.nz/start/cli) for full usage and exit codes.
+`@useverbs/cli` is a command-line Verbs client for scripts and testing. It connects to the [Verbs broker](https://verbs.blair.nz/start/install.html) in your Linux desktop session. See [the CLI docs](https://verbs.blair.nz/start/cli.html) for full usage and exit codes.
 
 Install the `verbs` command globally with npm or Bun:
 
