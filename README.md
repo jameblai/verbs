@@ -10,7 +10,7 @@ Connect assistants and scripts to Linux desktop apps with type-safe actions.
 
 ## Getting started
 
-[Install the broker](https://verbs.blair.nz/start/install) to use Verbs in your Linux desktop session. Then [install or run the published CLI](https://verbs.blair.nz/start/cli) to list providers and call actions.
+[Install the broker](https://verbs.blair.nz/start/install.html) to use Verbs in your Linux desktop session. Then [install or run the published CLI](https://verbs.blair.nz/start/cli.html) to list providers and call actions.
 
 ## Develop from source
 

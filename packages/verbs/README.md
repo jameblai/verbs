@@ -1,6 +1,6 @@
 # @useverbs/sdk
 
-`@useverbs/sdk` is the TypeScript library for building Verbs providers and clients. See [the documentation](https://verbs.blair.nz/build/providers) for full guides and schema examples.
+`@useverbs/sdk` is the TypeScript library for building Verbs providers and clients. See [the documentation](https://verbs.blair.nz/build/providers.html) for full guides and schema examples.
 
 ```sh
 npm install @useverbs/sdk
