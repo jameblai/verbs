@@ -4,7 +4,7 @@ title: MCP bridge
 
 # Connect an AI assistant with the MCP bridge
 
-`@useverbs/mcp` is a stdio MCP server that requires Node.js 22+ or Bun. It connects to the Verbs broker as a client and exposes every approved action from your connected desktop apps as an MCP tool.
+`@useverbs/mcp` is a stdio MCP server that requires Node.js 22+ or Bun. It connects to the Verbs broker so your assistant can find and call approved actions in connected desktop apps.
 
 ```mermaid
 flowchart TD
@@ -44,17 +44,22 @@ The bridge connects to `DBUS_SESSION_BUS_ADDRESS`. If unset, it falls back to `$
 
 ## Tools exposed to the assistant
 
-The bridge always exposes two management tools:
+The bridge exposes five tools:
 
 - `verbs_list_apps` lists installed providers and tells the assistant whether it is connected to each one.
 - `verbs_request_connection` asks you to connect the assistant to a provider. It takes a `reason` shown in the prompt and an optional `app_id`. If the assistant omits `app_id`, the broker shows a chooser of running providers.
+- `verbs_search_actions` finds approved actions in connected apps.
+- `verbs_describe_action` shows what arguments an action accepts and when it needs approval.
+- `verbs_call_action` passes the arguments to the app and returns the result.
 
-Once you approve a connection, each approved action becomes a tool named `<app_id>__<action>`. Characters outside `A-Z`, `a-z`, `0-9`, `_` and `-` become `_`, so `send_email` on `org.example.Mail` appears as `org_example_Mail__send_email` while hyphens stay as `-`. When a provider adds, changes or removes actions, the bridge notifies the MCP client with `notifications/tools/list_changed`.
+After you approve a connection, the assistant can find and call the app's actions in the same session. The MCP tool list does not change.
+
+Because every action goes through `verbs_call_action`, your MCP client sees one tool for all of them. If you tell the client to always allow that tool, it no longer asks before any action. Actions at the `always` level still show the system prompt, and `prompt` actions still ask through elicitation when the client supports it.
 
 ## How confirmation levels work in the bridge
 
-| Confirmation level | Behaviour through `@useverbs/mcp`                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `none`             | Runs immediately with no prompt.                                                                                                            |
-| `prompt`           | Uses MCP form elicitation if the MCP client supports it. Otherwise the bridge tells the assistant in the tool description to ask you first. |
-| `always`           | The broker opens its own GTK 4 call prompt showing the exact arguments before forwarding the call.                                          |
+| Confirmation level | Behaviour through `@useverbs/mcp`                                                                                                   |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `none`             | Runs immediately with no prompt.                                                                                                    |
+| `prompt`           | Uses MCP form elicitation if the MCP client supports it. Otherwise the assistant should ask you in chat before it calls the action. |
+| `always`           | The broker opens its own GTK 4 call prompt showing the exact arguments before forwarding the call.                                  |

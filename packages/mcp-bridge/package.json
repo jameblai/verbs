@@ -1,7 +1,7 @@
 {
   "name": "@useverbs/mcp",
   "version": "0.1.0",
-  "description": "MCP server that exposes Verbs actions as MCP tools",
+  "description": "MCP server for discovering and calling Verbs actions",
   "license": "MIT",
   "homepage": "https://verbs.blair.nz",
   "repository": {
