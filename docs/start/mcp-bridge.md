@@ -48,7 +48,7 @@ The bridge always exposes five tools:
 
 1. `verbs_list_apps` lists installed providers and shows whether each one is running and connected.
 2. `verbs_request_connection` asks you to connect the assistant to a provider. The assistant passes a `reason` shown in the prompt and an optional `app_id`. If the assistant omits `app_id`, the broker shows you a chooser of running providers. The result includes the connected app's ID.
-3. `verbs_search_actions` searches approved actions by `query` and/or `app_id`. To browse one app, pass `app_id` without a query. Search returns compact summaries, including each action's exact `app_id` and `action`. For another page, pass the returned `next_offset` as `offset` with the same search. If the available actions change between pages, restart the search from the first page.
+3. `verbs_search_actions` searches approved actions by `query` and/or `app_id`. To browse one app, pass `app_id` without a query. Search returns compact summaries, including each action's exact `app_id` and `action`. For another page, pass the returned `next_offset` as `offset` with the same search.
 4. `verbs_describe_action` takes `app_id` and `action` and returns the full input schema, any output schema and provider annotations, and approval instructions.
 5. `verbs_call_action` takes `app_id`, `action`, and an `arguments` object. It uses the action's current confirmation level and returns the provider's result.
 
