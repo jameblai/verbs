@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appIdToObjectPath, parseAppId } from "../src/actions.ts";
+import { appIdToObjectPath, parseAppId } from "../src/app-id.ts";
 import { desktopEntry, err, InvalidAppId } from "../src/index.ts";
 import { thrown, unwrap } from "./result-assertions.ts";
 

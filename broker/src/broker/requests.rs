@@ -1,33 +1,19 @@
-use super::{Inner, Outcome, PROVIDER_INTERFACE, PromptOpen, Reason, RequestHandle};
+use super::lifecycle::{Outcome, PromptOpen, Reason, RequestHandle};
+use super::prompt_queue::WaitingForPromptSlot;
+use super::{Inner, PROVIDER_INTERFACE};
 use crate::actions::Action;
-use crate::desktop::object_path_for;
+use crate::bus_name::object_path_for;
 use crate::json;
 use crate::prompt::{
     Answer, CallPrompt, Choice, ChooserPrompt, ConnectionPrompt, NotRunningPrompt, PromptArgument,
     ProviderChoice,
 };
-use crate::store::{ClientKey, StoredConnection};
+use crate::store::ClientKey;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use verbs_ui_protocol::name_order;
 use zbus::zvariant::Value;
-
-pub(super) struct WaitingForPromptSlot {
-    pub(super) inner: Arc<Inner>,
-    pub(super) key: ClientKey,
-    pub(super) call_denials_when_queued: u64,
-}
-
-impl Drop for WaitingForPromptSlot {
-    fn drop(&mut self) {
-        if let Ok(mut st) = self.inner.state.lock()
-            && let Some(p) = st.prompts_by_client.get_mut(&self.key)
-        {
-            p.calls_waiting_for_prompt = p.calls_waiting_for_prompt.saturating_sub(1);
-        }
-    }
-}
 
 pub(super) struct InvokeTarget {
     pub(super) unique: String,
@@ -195,38 +181,6 @@ impl Inner {
         }
     }
 
-    async fn store_approval(&self, key: &ClientKey, app_id: &str, shown: &[Action]) {
-        let (created, changed, dests) = {
-            let mut st = self.state.lock().unwrap();
-            let current = st
-                .providers
-                .get(app_id)
-                .map(|r| r.actions.clone())
-                .unwrap_or_default();
-            let created = st.store.get(key, app_id).is_none();
-            if created {
-                st.store.connections.push(StoredConnection {
-                    client: key.clone(),
-                    provider_app_id: app_id.to_string(),
-                    actions: Default::default(),
-                });
-            }
-            let connection = st.store.get_mut(key, app_id).unwrap();
-            let before: Vec<Action> = connection.usable(&current).into_iter().cloned().collect();
-            connection.approve(shown);
-            let changed = connection.usable(&current).into_iter().ne(before.iter());
-            st.store.save_or_log();
-            Self::settings_changed(&st);
-            (created, changed, st.peers_of(key))
-        };
-        if created {
-            self.emit_connection_changed(&dests, app_id, true).await;
-        }
-        if changed {
-            self.emit_actions_changed(&dests, app_id).await;
-        }
-    }
-
     fn still_as_shown(&self, c: &InvokeCall, unique: &str, shown: &Action) -> bool {
         let st = self.state.lock().unwrap();
         let (Some(conn), Some(r)) = (st.store.get(&c.key, &c.app_id), st.running(&c.app_id)) else {
@@ -271,14 +225,7 @@ impl Inner {
             return Outcome::ended(Reason::NotRunning);
         };
         if let Some(waiting_slot) = waiting_slot {
-            let turn = {
-                let mut st = self.state.lock().unwrap();
-                st.prompts_by_client
-                    .entry(c.key.clone())
-                    .or_default()
-                    .call_prompt_turn
-                    .clone()
-            };
+            let turn = self.call_prompt_turn(&c.key);
             let answer = tokio::select! {
                 biased;
                 _ = owner_gone.cancelled() => return Outcome::failed(APP_QUIT),
@@ -342,24 +289,6 @@ impl Inner {
             return Outcome::failed("the application returned an invalid result");
         }
         Outcome::success("result", result)
-    }
-
-    fn call_denials(&self, key: &ClientKey) -> u64 {
-        self.state
-            .lock()
-            .unwrap()
-            .prompts_by_client
-            .get(key)
-            .map_or(0, |p| p.call_denials)
-    }
-
-    fn record_call_denial(&self, key: &ClientKey) {
-        let mut st = self.state.lock().unwrap();
-        self.start_denial_cooldown_locked(&mut st, key);
-        st.prompts_by_client
-            .entry(key.clone())
-            .or_default()
-            .call_denials += 1;
     }
 
     fn call_prompt(&self, c: &InvokeCall, action: &Action) -> CallPrompt {

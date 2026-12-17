@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
-use verbs_broker::desktop::object_path_for;
+use verbs_broker::bus_name::object_path_for;
 use zbus::message::Header;
 use zbus::zvariant::OwnedValue;
 use zbus::{Connection, fdo, interface};

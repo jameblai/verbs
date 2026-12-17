@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { parseActionList, parseAppId, type AppId } from "./actions.ts";
+import { parseActionList } from "./actions.ts";
+import { parseAppId, type AppId } from "./app-id.ts";
 import {
   BROKER_BUS_NAME,
   BROKER_INTERFACE,

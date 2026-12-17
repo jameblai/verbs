@@ -1,4 +1,5 @@
-import { appIdToObjectPath, isValidActionName, parseAppId } from "./actions.ts";
+import { isValidActionName } from "./actions.ts";
+import { appIdToObjectPath, parseAppId } from "./app-id.ts";
 import {
   BROKER_BUS_NAME,
   BROKER_INTERFACE,

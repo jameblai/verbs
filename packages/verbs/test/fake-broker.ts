@@ -1,4 +1,4 @@
-import { appIdToObjectPath, parseAppId } from "../src/actions.ts";
+import { appIdToObjectPath, parseAppId } from "../src/app-id.ts";
 import {
   BROKER_BUS_NAME,
   BROKER_INTERFACE,

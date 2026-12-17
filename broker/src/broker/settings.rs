@@ -1,5 +1,5 @@
 use super::{Inner, State};
-use crate::gui_prompter::spawn_helper;
+use crate::helper::spawn_helper;
 use crate::store::ClientKey;
 use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -95,21 +95,5 @@ impl Inner {
             sandboxed: client_sandboxed,
         };
         self.remove_connection(&key, &provider_app_id).await;
-    }
-
-    pub(super) async fn remove_connection(&self, key: &ClientKey, app_id: &str) {
-        let dests = {
-            let mut st = self.state.lock().unwrap();
-            if !st.store.remove(key, app_id) {
-                return;
-            }
-            st.store.save_or_log();
-            if let Some(r) = st.providers.get(app_id) {
-                r.actions_replaced.notify_waiters();
-            }
-            Self::settings_changed(&st);
-            st.peers_of(key)
-        };
-        self.emit_connection_changed(&dests, app_id, false).await;
     }
 }

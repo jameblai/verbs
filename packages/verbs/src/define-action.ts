@@ -1,10 +1,6 @@
-import {
-  findNonFragmentRef,
-  isConfirmation,
-  isObjectSchema,
-} from "./actions.ts";
+import { isConfirmation, isObjectSchema } from "./actions.ts";
 import { JSON_SCHEMA_DIALECT, type Confirmation } from "./constants.ts";
-import { isJsonObject, toJsonValue } from "./json.ts";
+import { isJsonObject, isPlainObject, toJsonValue } from "./json.ts";
 import type {
   StandardJSONSchemaV1,
   StandardSchemaV1,
@@ -225,4 +221,19 @@ function formatIssues(issues: readonly StandardSchemaV1.Issue[]): string {
       return where ? `${where}: ${message}` : message;
     })
     .join("; ");
+}
+
+function findNonFragmentRef(value: unknown): string | undefined {
+  if (!isPlainObject(value) && !Array.isArray(value)) return undefined;
+  for (const [key, item] of Object.entries(value)) {
+    if (
+      (key === "$ref" || key === "$dynamicRef") &&
+      typeof item === "string" &&
+      !item.startsWith("#")
+    )
+      return item;
+    const found = findNonFragmentRef(item);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }

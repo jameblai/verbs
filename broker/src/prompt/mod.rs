@@ -1,4 +1,6 @@
-use crate::gui_prompter::GuiPrompter;
+mod gui;
+
+use gui::GuiPrompter;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;

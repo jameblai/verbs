@@ -1,6 +1,6 @@
 import { CONFIRMATION_LEVELS, Limits, type Confirmation } from "./constants.ts";
-import { InvalidAppId, InvalidReply } from "./errors.ts";
-import { isJsonObject, isPlainObject, parseJson, utf8Length } from "./json.ts";
+import { InvalidReply } from "./errors.ts";
+import { isJsonObject, parseJson, utf8Length } from "./json.ts";
 import { err, ok, type Result } from "./result.ts";
 import type {
   ActionAnnotations,
@@ -8,27 +8,6 @@ import type {
   JsonValue,
   ObjectSchema,
 } from "./types.ts";
-
-declare const appIdBrand: unique symbol;
-
-export type AppId = string & { readonly [appIdBrand]: true };
-
-function isValidBusName(name: string): name is AppId {
-  const elements = name.split(".");
-  return (
-    name.length <= 255 &&
-    elements.length >= 2 &&
-    elements.every((element) => /^[A-Za-z_-][A-Za-z0-9_-]*$/.test(element))
-  );
-}
-
-export function parseAppId(appId: string): Result<AppId, InvalidAppId> {
-  return isValidBusName(appId) ? ok(appId) : err(new InvalidAppId(appId));
-}
-
-export function appIdToObjectPath(appId: AppId): string {
-  return "/" + appId.replaceAll(".", "/").replaceAll("-", "_");
-}
 
 export function isValidActionName(name: string): boolean {
   return (
@@ -108,19 +87,4 @@ export function parseActionList(
     return [definition];
   });
   return ok(definitions);
-}
-
-export function findNonFragmentRef(value: unknown): string | undefined {
-  if (!isPlainObject(value) && !Array.isArray(value)) return undefined;
-  for (const [key, item] of Object.entries(value)) {
-    if (
-      (key === "$ref" || key === "$dynamicRef") &&
-      typeof item === "string" &&
-      !item.startsWith("#")
-    )
-      return item;
-    const found = findNonFragmentRef(item);
-    if (found !== undefined) return found;
-  }
-  return undefined;
 }
