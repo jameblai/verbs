@@ -20,7 +20,6 @@ export type ActionReference = {
 export type ActionSearch = {
   readonly normalisedQuery: string;
   readonly appId: string | undefined;
-  readonly offset: number;
   readonly limit: number;
 };
 
@@ -39,7 +38,7 @@ export type CatalogueError =
 
 export type ActionPage = {
   readonly actions: readonly CatalogueAction[];
-  readonly nextOffset: number | null;
+  readonly more: number;
   readonly skipped: readonly CatalogueError[];
 };
 
@@ -151,10 +150,9 @@ export async function searchCatalogueActions(
         compareNames(left.action.app.appId, right.action.app.appId) ||
         compareNames(left.action.definition.name, right.action.definition.name),
     );
-  const end = search.offset + search.limit;
   return ok({
-    actions: matches.slice(search.offset, end).map(({ action }) => action),
-    nextOffset: end < matches.length ? end : null,
+    actions: matches.slice(0, search.limit).map(({ action }) => action),
+    more: Math.max(0, matches.length - search.limit),
     skipped,
   });
 }

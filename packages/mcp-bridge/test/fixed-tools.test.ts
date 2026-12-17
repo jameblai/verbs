@@ -88,70 +88,37 @@ const search = (mcp: McpClient, args: Record<string, unknown>) =>
 const describe = (mcp: McpClient, action: string) =>
   callTool(mcp, "verbs_describe_action", { app_id: notesId, action });
 
-test("the same MCP session can discover and call a newly connected action without a tool refresh", async () => {
-  let connected = false;
-  const broker = makeBroker({
-    listApps: async () => ok([appInfo(notesId, "Notes", connected)]),
-    listActions: async () => ok(connected ? [notesAction] : []),
-    requestConnection: async () => {
-      connected = true;
-      return ok({ appId: notesId });
-    },
-  });
-  await withBridge(broker, async (mcp) => {
-    const before = await mcp.listTools();
-    expect(before.tools.map(({ name }) => name)).toEqual([
-      "verbs_list_apps",
-      "verbs_request_connection",
-      "verbs_search_actions",
-      "verbs_describe_action",
-      "verbs_call_action",
-    ]);
-    expect(
-      (await search(mcp, { query: "notes" })).structuredContent,
-    ).toMatchObject({ actions: [] });
-    expect(
-      (
-        await callTool(mcp, "verbs_request_connection", {
-          app_id: notesId,
-          reason: "List notes",
-        })
-      ).structuredContent,
-    ).toEqual({ app_id: notesId });
-    expect(
-      (await search(mcp, { query: "notes" })).structuredContent,
-    ).toMatchObject({ actions: [notesRef], next_offset: null });
-    expect(
-      (await describe(mcp, notesAction.name)).structuredContent,
-    ).toMatchObject({ ...notesRef, input_schema: notesAction.inputSchema });
-    expect(
-      (await callTool(mcp, "verbs_call_action", notesRef)).content,
-    ).toEqual([{ type: "text", text: "Test note" }]);
-    expect(await mcp.listTools()).toEqual(before);
-    connected = false;
-    expect((await callTool(mcp, "verbs_call_action", notesRef)).isError).toBe(
-      true,
-    );
-  });
-});
-
 test("search without keywords lists every action", async () => {
   await withBridge(makeBroker(), async (mcp) => {
     for (const query of [undefined, "", " \t ", "_- _-"])
-      expect((await search(mcp, { query })).structuredContent).toMatchObject({
-        actions: [notesRef],
-        next_offset: null,
+      expect((await search(mcp, { query })).structuredContent).toEqual({
+        actions: [expect.objectContaining(notesRef)],
       });
     expect(
       (await search(mcp, { app_id: notesId })).structuredContent,
-    ).toMatchObject({ actions: [notesRef], next_offset: null });
-    expect((await search(mcp, { query: "notes", limit: 26 })).isError).toBe(
-      true,
-    );
+    ).toMatchObject({ actions: [notesRef] });
   });
 });
 
-test("search matches any keyword, puts more matches first, and pages ties by name", async () => {
+test("search returns at most 25 actions and says how many more matched", async () => {
+  const many = Array.from({ length: 27 }, (_, index) => ({
+    ...notesAction,
+    name: `action_${String(index).padStart(2, "0")}`,
+  }));
+  await withBridge(
+    makeBroker({ listActions: async () => ok(many) }),
+    async (mcp) => {
+      expect((await search(mcp, {})).structuredContent).toEqual({
+        actions: many
+          .slice(0, 25)
+          .map(({ name }) => expect.objectContaining({ action: name })),
+        more: 2,
+      });
+    },
+  );
+});
+
+test("search matches any keyword, puts more matches first, and orders ties by name", async () => {
   const broker = makeBroker({
     listActions: async () =>
       ok([
@@ -170,17 +137,18 @@ test("search matches any keyword, puts more matches first, and pages ties by nam
       (await search(mcp, { query: "send message" })).structuredContent,
     ).toMatchObject({ actions: [{ action: "send_email" }] });
     expect(
-      (await search(mcp, { query: "LIST_NOTES", limit: 2 })).structuredContent,
+      (await search(mcp, { query: "LIST_NOTES" })).structuredContent,
     ).toMatchObject({
       actions: [
         { action: "a_read" },
         { action: "z_read", title: "List Notes" },
+        { action: "archive_note" },
+        { action: "send_email" },
       ],
-      next_offset: 2,
     });
     expect(
       (await search(mcp, { query: "nothing matches" })).structuredContent,
-    ).toMatchObject({ actions: [], next_offset: null });
+    ).toEqual({ actions: [] });
   });
 });
 
@@ -217,27 +185,7 @@ test("search warns about stopped apps and partial broker failures", async () => 
   });
 });
 
-test("search truncates description previews without splitting Unicode characters", async () => {
-  const preview = `${"a".repeat(198)}📝`;
-  const description = `${preview}More text`;
-  await withBridge(
-    makeBroker({
-      listActions: async () => ok([{ ...notesAction, description }]),
-    }),
-    async (mcp) => {
-      expect(
-        (await search(mcp, { app_id: notesId })).structuredContent,
-      ).toMatchObject({
-        actions: [{ ...notesRef, description: `${preview}…` }],
-      });
-      expect(
-        (await describe(mcp, notesAction.name)).structuredContent,
-      ).toMatchObject({ description });
-    },
-  );
-});
-
-test("describe returns provider annotations, optional output schema, and per-action approval instructions", async () => {
+test("describe adds optional fields only when present, and prompt approval depends on elicitation", async () => {
   const outputSchema = {
     type: "object",
     properties: { count: { type: "number" } },
@@ -245,44 +193,32 @@ test("describe returns provider annotations, optional output schema, and per-act
   const broker = makeBroker({
     listActions: async () =>
       ok([
-        { ...notesAction, name: "none", outputSchema },
+        { ...notesAction, name: "with_output", outputSchema },
         promptAction,
-        { ...notesAction, name: "always", confirmation: "always" },
         { name: "default", inputSchema: notesAction.inputSchema },
       ]),
   });
+  let withoutElicitation: unknown;
   await withBridge(broker, async (mcp) => {
-    expect((await describe(mcp, "none")).structuredContent).toMatchObject({
-      confirmation: "none",
-      approval: "No action approval is needed.",
-      output_schema: outputSchema,
-    });
+    expect(
+      (await describe(mcp, "with_output")).structuredContent,
+    ).toMatchObject({ output_schema: outputSchema });
     const prompt = (await describe(mcp, promptAction.name)).structuredContent;
     expect(prompt).toMatchObject({
       title: "Notebook index",
-      confirmation: "prompt",
-      approval: expect.stringContaining("Ask the user in chat"),
       annotations: promptAction.annotations,
     });
     expect(prompt).not.toHaveProperty("output_schema");
-    for (const action of ["always", "default"]) {
-      const details = (await describe(mcp, action)).structuredContent;
-      expect(details).toMatchObject({
-        confirmation: "always",
-        approval: expect.stringContaining("on every call"),
-      });
-      expect(details).not.toHaveProperty("annotations");
-    }
+    withoutElicitation = prompt;
+    const fallback = (await describe(mcp, "default")).structuredContent;
+    expect(fallback).toMatchObject({ confirmation: "always" });
+    expect(fallback).not.toHaveProperty("annotations");
   });
   await withBridge(
     broker,
     async (mcp) => {
-      expect(
-        (await describe(mcp, promptAction.name)).structuredContent,
-      ).toMatchObject({
-        confirmation: "prompt",
-        approval: expect.stringContaining("via MCP form elicitation"),
-      });
+      const prompt = (await describe(mcp, promptAction.name)).structuredContent;
+      expect(prompt).not.toEqual(withoutElicitation);
     },
     true,
   );

@@ -188,7 +188,7 @@ describeDBus("verbs-mcp over stdio", () => {
     expect(
       (await call("verbs_search_actions", { query: "search" }))
         .structuredContent,
-    ).toEqual({ actions: [], next_offset: null });
+    ).toEqual({ actions: [] });
   });
 
   test("refuses connection requests with malformed arguments", async () => {
@@ -215,7 +215,6 @@ describeDBus("verbs-mcp over stdio", () => {
     });
     expect(found.structuredContent).toMatchObject({
       actions: [actionRef("search")],
-      next_offset: null,
     });
     expect((await describeAction("search")).structuredContent).toMatchObject({
       ...actionRef("search"),

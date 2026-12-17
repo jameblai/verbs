@@ -22,9 +22,7 @@ import {
 const SEARCH_ACTIONS = "verbs_search_actions";
 const DESCRIBE_ACTION = "verbs_describe_action";
 const CALL_ACTION = "verbs_call_action";
-const SEARCH_DEFAULT_LIMIT = 10;
-const SEARCH_MAX_LIMIT = 25;
-const DESCRIPTION_PREVIEW_LENGTH = 200;
+const SEARCH_LIMIT = 25;
 
 const actionReferenceProperties = {
   app_id: {
@@ -41,8 +39,7 @@ export const ACTION_TOOLS: readonly Tool[] = [
   {
     name: SEARCH_ACTIONS,
     title: "Search actions",
-    description:
-      "Search the approved actions of connected desktop apps. Actions matching more keywords come first; omit query to list them all, and give app_id to stay within one app. Use next_offset as offset with the same query to see more. Use verbs_describe_action for the full schema.",
+    description: `Search the approved actions of connected desktop apps. Actions matching more keywords come first; omit query to list them all, and give app_id to stay within one app. Returns at most ${SEARCH_LIMIT}; add keywords to narrow. Use verbs_describe_action for the description and schema.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -54,19 +51,6 @@ export const ACTION_TOOLS: readonly Tool[] = [
           type: "string",
           description:
             "App ID from verbs_list_apps. Omit to search all connected apps.",
-        },
-        offset: {
-          type: "integer",
-          minimum: 0,
-          default: 0,
-          description: "The next_offset from the previous page of this search.",
-        },
-        limit: {
-          type: "integer",
-          description: "Maximum number of actions to return on this page.",
-          minimum: 1,
-          maximum: SEARCH_MAX_LIMIT,
-          default: SEARCH_DEFAULT_LIMIT,
         },
       },
     },
@@ -114,35 +98,18 @@ type ToolArguments = Readonly<Record<string, unknown>>;
 function parseActionSearch(
   args: ToolArguments,
 ): Result<ActionSearch, InvalidActionArguments> {
-  const {
-    query = "",
-    app_id: appId,
-    offset = 0,
-    limit = SEARCH_DEFAULT_LIMIT,
-  } = args;
+  const { query = "", app_id: appId } = args;
   if (typeof query !== "string")
     return err(new InvalidActionArguments("query must be a string."));
   if (appId !== undefined && (typeof appId !== "string" || appId.trim() === ""))
     return err(
       new InvalidActionArguments("app_id must be a non-empty string."),
     );
-  const normalisedQuery = normaliseQuery(query);
-  if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
-    return err(
-      new InvalidActionArguments("offset must be a non-negative safe integer."),
-    );
-  if (
-    typeof limit !== "number" ||
-    !Number.isSafeInteger(limit) ||
-    limit < 1 ||
-    limit > SEARCH_MAX_LIMIT
-  )
-    return err(
-      new InvalidActionArguments(
-        `limit must be an integer from 1 to ${SEARCH_MAX_LIMIT}.`,
-      ),
-    );
-  return ok({ normalisedQuery, appId, offset, limit });
+  return ok({
+    normalisedQuery: normaliseQuery(query),
+    appId,
+    limit: SEARCH_LIMIT,
+  });
 }
 
 function parseActionReference(
@@ -210,17 +177,8 @@ async function searchActions(
   const result = await searchCatalogueActions(client, parsed.data);
   if (!result.success) return errorResult(catalogueErrorText(result.error));
   return jsonResult({
-    actions: result.data.actions.map((action) => {
-      const description = [...(action.definition.description ?? "")];
-      return {
-        ...actionSummary(action),
-        description:
-          description.length <= DESCRIPTION_PREVIEW_LENGTH
-            ? description.join("")
-            : `${description.slice(0, DESCRIPTION_PREVIEW_LENGTH - 1).join("")}…`,
-      };
-    }),
-    next_offset: result.data.nextOffset,
+    actions: result.data.actions.map(actionSummary),
+    ...(result.data.more > 0 ? { more: result.data.more } : {}),
     ...(result.data.skipped.length > 0
       ? { warnings: result.data.skipped.map(catalogueErrorText) }
       : {}),
