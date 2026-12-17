@@ -1,6 +1,7 @@
-use super::{Inner, LIST_ACTIONS_TIMEOUT, PROVIDER_INTERFACE, RunningProvider};
+use super::{Inner, LIST_ACTIONS_TIMEOUT, PROVIDER_INTERFACE};
 use crate::actions::{Action, parse_action_list};
-use crate::desktop::{DesktopIndex, object_path_for};
+use crate::bus_name::object_path_for;
+use crate::desktop::DesktopIndex;
 use crate::identity::Kind;
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -9,6 +10,16 @@ use tokio_util::sync::CancellationToken;
 use zbus::fdo::NameOwnerChangedStream;
 use zbus::names::BusName;
 use zbus::zvariant::Value;
+
+pub(super) struct RunningProvider {
+    pub(super) unique: String,
+    pub(super) actions: Arc<Vec<Action>>,
+    pub(super) listed: bool,
+    pub(super) actions_replaced: Arc<tokio::sync::Notify>,
+    pub(super) owner_gone: CancellationToken,
+    fetching: bool,
+    fetch_again: bool,
+}
 
 impl Inner {
     pub(super) fn spawn_name_owner_watcher(

@@ -1,7 +1,8 @@
 pub mod actions;
 pub mod broker;
+pub mod bus_name;
 pub mod desktop;
-pub mod gui_prompter;
+mod helper;
 pub mod identity;
 pub mod json;
 pub mod prompt;

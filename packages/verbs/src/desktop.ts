@@ -1,4 +1,4 @@
-import { parseAppId } from "./actions.ts";
+import { parseAppId } from "./app-id.ts";
 import { PROVIDER_INTERFACE } from "./constants.ts";
 
 /** Fields of the `[Desktop Entry]` group written by {@link desktopEntry}. */

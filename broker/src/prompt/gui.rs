@@ -1,36 +1,19 @@
-use crate::prompt::{
+use super::{
     Answer, BoxFuture, CallPrompt, Choice, ChooserPrompt, ConnectionPrompt, NotRunningPrompt,
     Prompter,
 };
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use crate::helper::spawn_helper;
+use std::path::PathBuf;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, Command};
 use verbs_ui_protocol::{PromptReply, PromptRequest};
 
 const MAX_REPLY_BYTES: u64 = 64 * 1024;
 
-/// Starts a helper window process with piped stdin and stdout. It is killed
-/// when the returned child is dropped, and gets `activation_token` (or none)
-/// in `XDG_ACTIVATION_TOKEN`.
-pub fn spawn_helper(program: &Path, activation_token: Option<&str>) -> std::io::Result<Child> {
-    let mut cmd = Command::new(program);
-    cmd.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .env_remove("XDG_ACTIVATION_TOKEN")
-        .env_remove("DESKTOP_STARTUP_ID");
-    if let Some(t) = activation_token {
-        cmd.env("XDG_ACTIVATION_TOKEN", t);
-    }
-    cmd.spawn()
-}
-
 /// Shows each prompt in a `verbs-prompter` process: one JSON line in, one
 /// JSON reply out. A helper that cannot start, fails or exits without a
 /// reply means the prompt cannot be shown; dropping the future kills it.
-pub struct GuiPrompter {
-    pub program: PathBuf,
+pub(super) struct GuiPrompter {
+    pub(super) program: PathBuf,
 }
 
 impl GuiPrompter {

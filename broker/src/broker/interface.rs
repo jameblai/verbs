@@ -1,18 +1,12 @@
-use super::requests::{InvokeCall, InvokeTarget, WaitingForPromptSlot};
-use super::{
-    INTERFACE_VERSION, Inner, MAX_OPEN_CONNECTION_REQUESTS, MAX_OPEN_REQUESTS, MAX_REASON_CHARS,
-    MAX_WAITING_PROMPTS, OpenRequest, Outcome, Reason, RequestHandle, RequestKind, State,
-    access_denied,
-};
+use super::lifecycle::{Outcome, Reason, RequestKind, start_request};
+use super::prompt_queue::WaitingForPromptSlot;
+use super::requests::{InvokeCall, InvokeTarget};
+use super::{INTERFACE_VERSION, Inner, MAX_REASON_CHARS, State, access_denied};
 use crate::actions::Level;
-use crate::desktop::is_valid_bus_name;
+use crate::bus_name::is_valid_bus_name;
 use crate::json;
-use crate::store::ClientKey;
 use std::collections::HashMap;
-use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use tokio_util::sync::CancellationToken;
 use zbus::message::Header;
 use zbus::object_server::{ResponseDispatchNotifier, SignalEmitter};
 use zbus::zvariant::{OwnedValue, Value};
@@ -55,93 +49,6 @@ fn reason_option(options: &Options) -> fdo::Result<Option<String>> {
 
 fn owned_value<'a>(v: impl Into<Value<'a>>) -> OwnedValue {
     v.into().try_to_owned().expect("plain values convert")
-}
-
-fn add_request(
-    st: &mut State,
-    sender: &str,
-    request_id: &str,
-    client: &ClientKey,
-    kind: RequestKind,
-) -> RequestHandle {
-    st.serial += 1;
-    let handle = RequestHandle {
-        serial: st.serial,
-        cancel: CancellationToken::new(),
-        prompt_open: Arc::new(AtomicBool::new(false)),
-    };
-    let request = OpenRequest {
-        client: client.clone(),
-        kind,
-        handle: handle.clone(),
-    };
-    st.peers
-        .get_mut(sender)
-        .unwrap()
-        .requests
-        .insert(request_id.to_string(), request);
-    handle
-}
-
-fn start_request<T, Run>(
-    inner: &Arc<Inner>,
-    sender: String,
-    request_id: String,
-    client: &ClientKey,
-    kind: RequestKind,
-    prepare: impl FnOnce(&mut State) -> fdo::Result<T>,
-    run: impl FnOnce(T, RequestHandle) -> Run,
-) -> fdo::Result<ResponseDispatchNotifier<()>>
-where
-    Run: Future<Output = Outcome> + Send + 'static,
-{
-    let (prepared, request) = {
-        let mut st = inner.state.lock().unwrap();
-        let peer = st
-            .peers
-            .get(&sender)
-            .ok_or_else(|| access_denied("unknown caller"))?;
-        if peer.requests.contains_key(&request_id) {
-            return Err(fdo::Error::InvalidArgs("request ID already in use".into()));
-        }
-        let open = |kind_only: Option<RequestKind>| {
-            st.open_requests(client)
-                .filter(|r| kind_only.is_none_or(|k| r.kind == k))
-                .count()
-        };
-        if kind == RequestKind::Connection
-            && open(Some(RequestKind::Connection)) >= MAX_OPEN_CONNECTION_REQUESTS
-        {
-            return Err(fdo::Error::LimitsExceeded(
-                "a connection request is already open".into(),
-            ));
-        }
-        if open(None) >= MAX_OPEN_REQUESTS {
-            return Err(fdo::Error::LimitsExceeded("too many open requests".into()));
-        }
-        let prepared = prepare(&mut st)?;
-        (
-            prepared,
-            add_request(&mut st, &sender, &request_id, client, kind),
-        )
-    };
-    let cancel = request.cancel.clone();
-    let serial = request.serial;
-    let outcome = run(prepared, request);
-    let inner = inner.clone();
-    let (reply, sent) = ResponseDispatchNotifier::new(());
-    tokio::spawn(async move {
-        sent.await;
-        let outcome = tokio::select! {
-            biased;
-            _ = cancel.cancelled() => return,
-            outcome = outcome => outcome,
-        };
-        inner
-            .finish_if_open(&sender, &request_id, serial, outcome)
-            .await;
-    });
-    Ok(reply)
 }
 
 struct PreparedInvoke {
@@ -321,18 +228,7 @@ impl VerbsInterface {
                 .as_ref()
                 .is_some_and(|t| t.action.level == Level::Always)
             {
-                let prompts = st.prompts_by_client.entry(key.clone()).or_default();
-                if prompts.calls_waiting_for_prompt >= MAX_WAITING_PROMPTS {
-                    return Err(fdo::Error::LimitsExceeded(
-                        "too many calls waiting for a prompt".into(),
-                    ));
-                }
-                prompts.calls_waiting_for_prompt += 1;
-                waiting_slot = Some(WaitingForPromptSlot {
-                    inner: inner.clone(),
-                    key: key.clone(),
-                    call_denials_when_queued: prompts.call_denials,
-                });
+                waiting_slot = Some(inner.reserve_prompt_slot(st, &key)?);
             }
             Ok(PreparedInvoke {
                 target,
