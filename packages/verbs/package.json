@@ -1,18 +1,33 @@
 {
-  "name": "@verbs/verbs",
+  "name": "@useverbs/sdk",
   "version": "0.1.0",
   "description": "Verbs 0.1 providers and clients over D-Bus",
+  "license": "MIT",
+  "homepage": "https://verbs.blair.nz",
+  "repository": {
+    "type": "git",
+    "url": "https://git.blair.nz/jamesblair/verbs.git",
+    "directory": "packages/verbs"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "files": [
-    "src"
+    "dist"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "prepack": "bun run build",
     "typecheck": "tsc -p tsconfig.test.json",
     "test": "bun test",
     "test:dbus": "dbus-run-session -- env VERBS_DBUS_TESTS=1 bun test"

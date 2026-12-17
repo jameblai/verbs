@@ -12,7 +12,7 @@ import {
   ok,
   type CallToolResult,
   type InvokeError,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import { callResult } from "../src/call-result.ts";
 
 const failed = (error: InvokeError) => callResult(err(error), "Mail");

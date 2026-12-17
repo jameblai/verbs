@@ -6,7 +6,7 @@ import {
   McpError,
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
-import type { Client } from "@verbs/verbs";
+import type { Client } from "@useverbs/sdk";
 import type { PromptAsker } from "./action-tool.ts";
 import { callResult, errorResult } from "./call-result.ts";
 import {

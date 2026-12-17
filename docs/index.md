@@ -22,5 +22,5 @@ features:
   - title: System prompts
     details: The broker asks you before an assistant connects to an app, and again before high-risk actions run.
   - title: Shared across clients
-    details: Expose actions once with @verbs/verbs for AI assistants and shell scripts.
+    details: Expose actions once with @useverbs/sdk for AI assistants and shell scripts.
 ---

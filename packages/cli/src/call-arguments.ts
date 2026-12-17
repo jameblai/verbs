@@ -1,4 +1,4 @@
-import { err, ok, type Result } from "@verbs/verbs";
+import { err, ok, type Result } from "@useverbs/sdk";
 import { UsageError } from "./errors.ts";
 
 export function callArguments(

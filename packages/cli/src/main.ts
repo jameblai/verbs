@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 import { helpText, parseInvocation } from "./args.ts";
 import type { CliError } from "./errors.ts";
 import { exitCodeFor } from "./exit-codes.ts";

@@ -6,7 +6,7 @@ import type {
   CallToolResult as ActionResult,
   InvokeError,
   Result,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import { casesHandled } from "./cases-handled.ts";
 
 export const errorResult = (text: string): CallToolResult => ({

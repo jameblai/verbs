@@ -1,5 +1,5 @@
 {
-  "name": "@verbs/example-notes",
+  "name": "@useverbs/example-notes",
   "productName": "Verbs Notes",
   "version": "0.1.0",
   "description": "A small Electron notes app that offers its notes as Verbs actions",
@@ -16,7 +16,7 @@
     "test:dbus": "dbus-run-session -- env VERBS_DBUS_TESTS=1 bun test"
   },
   "dependencies": {
-    "@verbs/verbs": "workspace:*",
+    "@useverbs/sdk": "workspace:*",
     "zod": "^4.2"
   },
   "devDependencies": {

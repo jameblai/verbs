@@ -4,10 +4,12 @@ title: CLI
 
 # Command-line client
 
-`@verbs/cli` is a command-line client for testing providers and calling actions from scripts. It runs on Bun.
+`@useverbs/cli` is a command-line client for testing providers and calling actions from scripts. It requires Node.js 22+ or Bun.
 
 ```sh
-alias verbs="bun /path/to/verbs/packages/cli/src/main.ts"
+npx @useverbs/cli apps
+# or install globally
+npm install -g @useverbs/cli
 ```
 
 ## Common commands

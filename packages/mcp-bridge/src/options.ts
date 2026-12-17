@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { err, ok, type Result } from "@verbs/verbs";
+import { err, ok, type Result } from "@useverbs/sdk";
 
 export type BridgeCommand =
   | { readonly _tag: "Help" }

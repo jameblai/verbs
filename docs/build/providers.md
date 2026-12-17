@@ -4,13 +4,13 @@ title: TypeScript providers
 
 # Build a provider in TypeScript
 
-A provider is a desktop application that exposes actions to clients through the Verbs broker. `@verbs/verbs` handles D-Bus registration, broker sender checks, argument validation and result formatting.
+A provider is a desktop application that exposes actions to clients through the Verbs broker. `@useverbs/sdk` handles D-Bus registration, broker sender checks, argument validation and result formatting.
 
 ```mermaid
 flowchart TD
     broker["Verbs broker, nz.blair.Verbs"]
     subgraph App["Your application process"]
-        sdk["@verbs/verbs provider"]
+        sdk["@useverbs/sdk provider"]
         val["Schema validation"]
         handler["Action handler"]
         sdk -- "1. Verify sender is broker" --> val
@@ -21,14 +21,14 @@ flowchart TD
     sdk -- "NotifyActionsChanged" --> broker
 ```
 
-The broker handles access control and user prompts for your provider. `@verbs/verbs` rejects every `ListActions` and `Invoke` call unless it comes from the current unique owner of `nz.blair.Verbs`.
+The broker handles access control and user prompts for your provider. `@useverbs/sdk` rejects every `ListActions` and `Invoke` call unless it comes from the current unique owner of `nz.blair.Verbs`.
 
 ## Define actions with Zod 4.2+
 
 Use `defineAction` to pair a schema with a handler. Every action has an `input` schema with an object root and a `confirmation` level of `"none"`, `"prompt"` or `"always"`. If you omit `confirmation`, it defaults to `"always"`.
 
 ```ts
-import { createProvider, defineAction, fail } from "@verbs/verbs";
+import { createProvider, defineAction, fail } from "@useverbs/sdk";
 import { z } from "zod";
 
 const NoteResult = z.object({
@@ -74,10 +74,10 @@ const sendNote = defineAction({
 ### Return values and errors
 
 - Return a `string` for a plain text result with `{ content: [{ type: "text", text }] }`.
-- Return an object matching `output` for a structured result. `@verbs/verbs` validates the return value against `output` and sends both `structuredContent` and a JSON text copy in `content`.
+- Return an object matching `output` for a structured result. `@useverbs/sdk` validates the return value against `output` and sends both `structuredContent` and a JSON text copy in `content`.
 - Return `fail(message)` when the action ran and failed for a user-facing reason, such as a missing note ID. The client receives `isError: true` with `message`. Keep secrets out of `message`.
-- Throw only for bugs. When a handler throws or returns an object that does not match `output`, `@verbs/verbs` passes the error to `onError` and sends a generic `Failed` D-Bus error without leaking the exception message.
-- Invalid arguments never reach your handler. `@verbs/verbs` returns an `isError: true` result describing the schema issues.
+- Throw only for bugs. When a handler throws or returns an object that does not match `output`, `@useverbs/sdk` passes the error to `onError` and sends a generic `Failed` D-Bus error without leaking the exception message.
+- Invalid arguments never reach your handler. `@useverbs/sdk` returns an `isError: true` result describing the schema issues.
 
 ### Handler context
 
@@ -130,7 +130,7 @@ The broker discovers installed providers from desktop files containing `Implemen
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { desktopEntry } from "@verbs/verbs";
+import { desktopEntry } from "@useverbs/sdk";
 
 const appId = "nz.blair.VerbsNotes";
 const dir = join(
@@ -156,7 +156,7 @@ writeFileSync(
 In Electron, call `createProvider` from the main process after `app.whenReady()`, guard single-instance ownership with `app.requestSingleInstanceLock()` and close the provider on `before-quit`:
 
 ```ts
-import { createProvider, type Provider } from "@verbs/verbs";
+import { createProvider, type Provider } from "@useverbs/sdk";
 import { app, BrowserWindow } from "electron";
 
 if (!app.requestSingleInstanceLock()) app.exit();
@@ -179,7 +179,7 @@ app.whenReady().then(async () => {
 });
 ```
 
-When bundling `@verbs/verbs` for Node or Electron, mark `x11` as external, for example with `bun build --external x11`. The package connects to `busAddress` if passed, then `DBUS_SESSION_BUS_ADDRESS`, `$XDG_RUNTIME_DIR/bus` or `/run/user/<uid>/bus`.
+When bundling `@useverbs/sdk` for Node or Electron, mark `x11` as external, for example with `bun build --external x11`. The package connects to `busAddress` if passed, then `DBUS_SESSION_BUS_ADDRESS`, `$XDG_RUNTIME_DIR/bus` or `/run/user/<uid>/bus`.
 
 ## Other schema libraries
 
@@ -190,7 +190,7 @@ When bundling `@verbs/verbs` for Node or Electron, mark `x11` as external, for e
 Wrap Valibot schemas with `toStandardJsonSchema` from `@valibot/to-json-schema`:
 
 ```ts
-import { defineAction } from "@verbs/verbs";
+import { defineAction } from "@useverbs/sdk";
 import { toStandardJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
 
@@ -212,7 +212,7 @@ const tagItems = defineAction({
 Pass ArkType 2.1.28+ schemas directly:
 
 ```ts
-import { defineAction } from "@verbs/verbs";
+import { defineAction } from "@useverbs/sdk";
 import { type } from "arktype";
 
 const greet = defineAction({
@@ -231,7 +231,7 @@ const greet = defineAction({
 If you already have JSON Schema 2020-12 definitions, wrap them with `fromJsonSchema`, which validates calls using Ajv:
 
 ```ts
-import { defineAction, fromJsonSchema } from "@verbs/verbs";
+import { defineAction, fromJsonSchema } from "@useverbs/sdk";
 
 const searchInput = fromJsonSchema<{ query: string; limit?: number }>({
   type: "object",

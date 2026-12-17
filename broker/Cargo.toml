@@ -3,7 +3,7 @@ name = "verbs-broker"
 version = "0.1.0"
 edition = "2024"
 description = "Reference broker for Verbs (nz.blair.Verbs1)"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 publish = false
 
 [lib]

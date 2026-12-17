@@ -5,7 +5,7 @@ import {
   fail,
   fromJsonSchema,
   type Provider,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import { describeDBus, startBroker, verbs, type Broker } from "./session.ts";
 
 const HELLO = "org.example.Hello";

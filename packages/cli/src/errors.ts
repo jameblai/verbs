@@ -6,7 +6,7 @@ import type {
   ListActionsError,
   ListAppsError,
   RequestConnectionError,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 
 export class UsageError extends Error {
   readonly _tag = "UsageError" as const;

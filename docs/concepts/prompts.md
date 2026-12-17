@@ -60,7 +60,7 @@ The prompt offers **Allow** and **Deny** only. The broker never contacts the pro
 - **One prompt at a time per client.** If a client sends multiple `always` calls at once, the broker shows the first prompt and queues up to 7 more, for 8 waiting calls total per client.
 - **Deny clears the queue.** Denying a call prompt also ends every queued `always` call from that client with status `1` and starts a short cooldown before the client can open another prompt.
 - **Definition changes abort the call.** If the provider changes an action's definition, revokes it or leaves the bus while a prompt is open, the broker closes the prompt and ends the call with `failed` rather than forwarding a call whose meaning changed.
-- **Client cancellation.** Calling `Cancel`, or aborting an `AbortSignal` in `@verbs/verbs`, closes any waiting or queued prompt immediately. If the call has already been forwarded to the provider, it keeps running and the broker discards the result.
+- **Client cancellation.** Calling `Cancel`, or aborting an `AbortSignal` in `@useverbs/sdk`, closes any waiting or queued prompt immediately. If the call has already been forwarded to the provider, it keeps running and the broker discards the result.
 
 ## Settings window
 

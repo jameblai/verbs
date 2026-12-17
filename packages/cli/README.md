@@ -1,6 +1,12 @@
-# @verbs/cli
+# @useverbs/cli
 
-`@verbs/cli` is a command-line Verbs client for scripts and testing. It runs on Bun. See [the CLI docs](../../docs/start/cli.md) for full usage and exit codes.
+`@useverbs/cli` is a command-line Verbs client for scripts and testing. It requires Node.js 22+ or Bun. See [the CLI docs](https://verbs.blair.nz/start/cli) for full usage and exit codes.
+
+```sh
+npx @useverbs/cli apps
+# or install globally
+npm install -g @useverbs/cli
+```
 
 ```sh
 verbs apps

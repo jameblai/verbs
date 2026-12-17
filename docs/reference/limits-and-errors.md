@@ -33,7 +33,7 @@ The broker enforces these limits per client, keyed by app ID and sandboxed state
 
 Once the broker forwards an `Invoke` call to a provider, `failed` or `cancelled` does not mean the action did not run. Clients should not retry automatically unless the action sets `annotations.idempotentHint: true`.
 
-## `@verbs/verbs` error tags
+## `@useverbs/sdk` error tags
 
 Every error thrown by setup functions or returned inside `{ success: false, error }` carries a `_tag` property.
 

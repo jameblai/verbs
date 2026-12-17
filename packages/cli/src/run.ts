@@ -10,7 +10,7 @@ import {
   type Client,
   type ConnectClientError,
   type Connection,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import type { Command } from "./args.ts";
 import { Interrupted, type CliError } from "./errors.ts";
 

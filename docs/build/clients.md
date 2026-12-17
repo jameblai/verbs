@@ -8,7 +8,7 @@ A client is an assistant, launcher, script or bridge that discovers providers an
 
 ```mermaid
 sequenceDiagram
-    participant Client as Client via @verbs/verbs
+    participant Client as Client via @useverbs/sdk
     participant Broker as Broker, nz.blair.Verbs
     participant User as User, GTK 4 prompt
     participant Provider as Provider app
@@ -36,7 +36,7 @@ sequenceDiagram
 `connectClient` opens the session bus and subscribes to `Finished`, `ActionsChanged` and `ConnectionChanged`. If you pass `name`, it also calls `SetName`.
 
 ```ts
-import { connectClient } from "@verbs/verbs";
+import { connectClient } from "@useverbs/sdk";
 
 await using client = await connectClient({
   // Pass `name` for unsandboxed CLI clients or scripts without a desktop-matched systemd user unit.
@@ -191,7 +191,7 @@ client.on("brokerChanged", (owner) => {
 });
 ```
 
-When the broker restarts, `@verbs/verbs` calls `SetName` again if you configured `name`, then calls `ListApps` so the broker resumes sending signals to this connection.
+When the broker restarts, `@useverbs/sdk` calls `SetName` again if you configured `name`, then calls `ListApps` so the broker resumes sending signals to this connection.
 
 ## Disconnect and settings
 

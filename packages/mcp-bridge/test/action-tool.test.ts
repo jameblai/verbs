@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ActionDefinition } from "@verbs/verbs";
+import type { ActionDefinition } from "@useverbs/sdk";
 import { actionTool, type PromptAsker } from "../src/action-tool.ts";
 
 const app = { appId: "org.example.Mail", name: "Mail" };

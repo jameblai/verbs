@@ -4,7 +4,7 @@ import {
   type Action,
   type Actions,
   type Provider,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import { app, BrowserWindow, ipcMain } from "electron";
 import { APP_ID, notesActions } from "./actions.ts";
 import { parseCommand, type Command, type View } from "./api.ts";

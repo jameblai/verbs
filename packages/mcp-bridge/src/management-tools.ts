@@ -6,7 +6,7 @@ import {
   type Client,
   type RequestConnectionError,
   type Result,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import { errorResult } from "./call-result.ts";
 import { casesHandled } from "./cases-handled.ts";
 

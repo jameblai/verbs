@@ -9,7 +9,7 @@ import {
   type Client,
   type JsonObject,
   type Provider,
-} from "@verbs/verbs";
+} from "@useverbs/sdk";
 import { APP_ID, notesActions } from "../src/actions.ts";
 import { deterministicNotesStore } from "./deterministic-store.ts";
 

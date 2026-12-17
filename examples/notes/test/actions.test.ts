@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Actions } from "@verbs/verbs";
+import type { Actions } from "@useverbs/sdk";
 import { notesActions } from "../src/actions.ts";
 import { deterministicNotesStore } from "./deterministic-store.ts";
 

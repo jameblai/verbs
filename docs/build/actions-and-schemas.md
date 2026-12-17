@@ -72,7 +72,7 @@ When displaying an action name in a prompt, the broker uses `title`, then `annot
 ## Schema and naming rules
 
 - Use JSON Schema `2020-12`. If `$schema` is present, set it to `"https://json-schema.org/draft/2020-12/schema"`.
-- Keep all `$ref` pointers internal to the schema, such as `#/$defs/Note`. `@verbs/verbs` rejects external references.
+- Keep all `$ref` pointers internal to the schema, such as `#/$defs/Note`. `@useverbs/sdk` rejects external references.
 - Prefer action names of 1 to 128 ASCII letters, digits, `_`, `-` and `.`.
 
 ### How the broker filters invalid definitions
@@ -108,7 +108,7 @@ Every action returns a JSON object of at most 1 MiB in the MCP `CallToolResult` 
 
 ### Structured result
 
-When an action declares `outputSchema`, return both `structuredContent` and a text block in `content`. `@verbs/verbs` generates both:
+When an action declares `outputSchema`, return both `structuredContent` and a text block in `content`. `@useverbs/sdk` generates both:
 
 ```json
 {

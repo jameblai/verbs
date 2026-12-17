@@ -3,7 +3,7 @@ name = "verbs-ui-protocol"
 version = "0.1.0"
 edition = "2024"
 description = "Messages between the Verbs broker and its prompt and settings windows, and the texts they show"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 publish = false
 
 [dependencies]

@@ -9,7 +9,7 @@
       },
     },
     "docs": {
-      "name": "@verbs/docs",
+      "name": "@useverbs/docs",
       "devDependencies": {
         "mermaid": "^11.12.0",
         "vitepress": "^1.6.4",
@@ -17,10 +17,10 @@
       },
     },
     "examples/notes": {
-      "name": "@verbs/example-notes",
+      "name": "@useverbs/example-notes",
       "version": "0.1.0",
       "dependencies": {
-        "@verbs/verbs": "workspace:*",
+        "@useverbs/sdk": "workspace:*",
         "zod": "^4.2",
       },
       "devDependencies": {
@@ -31,13 +31,13 @@
       },
     },
     "packages/cli": {
-      "name": "@verbs/cli",
+      "name": "@useverbs/cli",
       "version": "0.1.0",
       "bin": {
-        "verbs": "./src/main.ts",
+        "verbs": "./dist/main.js",
       },
       "dependencies": {
-        "@verbs/verbs": "workspace:*",
+        "@useverbs/sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "latest",
@@ -46,22 +46,23 @@
       },
     },
     "packages/mcp-bridge": {
-      "name": "@verbs/mcp-bridge",
+      "name": "@useverbs/mcp",
       "version": "0.1.0",
       "bin": {
-        "verbs-mcp": "./src/main.ts",
+        "verbs-mcp": "./dist/main.js",
       },
       "dependencies": {
         "@modelcontextprotocol/sdk": "1.32.2",
-        "@verbs/verbs": "workspace:*",
+        "@useverbs/sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "latest",
+        "@types/node": "^22.0.0",
         "typescript": "^5.7.0",
       },
     },
     "packages/verbs": {
-      "name": "@verbs/verbs",
+      "name": "@useverbs/sdk",
       "version": "0.1.0",
       "dependencies": {
         "@particle/dbus-next": "^0.11.4",
@@ -401,17 +402,17 @@
 
     "@upsetjs/venn.js": ["@upsetjs/venn.js@2.0.0", "", { "optionalDependencies": { "d3-selection": "^3.0.0", "d3-transition": "^3.0.1" } }, "sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw=="],
 
+    "@useverbs/cli": ["@useverbs/cli@workspace:packages/cli"],
+
+    "@useverbs/docs": ["@useverbs/docs@workspace:docs"],
+
+    "@useverbs/example-notes": ["@useverbs/example-notes@workspace:examples/notes"],
+
+    "@useverbs/mcp": ["@useverbs/mcp@workspace:packages/mcp-bridge"],
+
+    "@useverbs/sdk": ["@useverbs/sdk@workspace:packages/verbs"],
+
     "@valibot/to-json-schema": ["@valibot/to-json-schema@1.8.1", "", { "peerDependencies": { "valibot": "^1.5.0" } }, "sha512-7/3ZZ22mE29z7Y+TPg0xW5/KhvZtTEhgRDBwA4PfxUKRaJBXH+01UO5yJci7YdSlN4Pkej4sehQPaZgEnoDq+A=="],
-
-    "@verbs/cli": ["@verbs/cli@workspace:packages/cli"],
-
-    "@verbs/docs": ["@verbs/docs@workspace:docs"],
-
-    "@verbs/example-notes": ["@verbs/example-notes@workspace:examples/notes"],
-
-    "@verbs/mcp-bridge": ["@verbs/mcp-bridge@workspace:packages/mcp-bridge"],
-
-    "@verbs/verbs": ["@verbs/verbs@workspace:packages/verbs"],
 
     "@vitejs/plugin-vue": ["@vitejs/plugin-vue@5.2.4", "", { "peerDependencies": { "vite": "^5.0.0 || ^6.0.0", "vue": "^3.2.25" } }, "sha512-7Yx/SXSOcQq5HiiV3orevHUFn+pmMB4cgbEkDYgnkUWb0WfeQ/wa2yFv6D5ICiCQOVpjA7vYDXrC7AGO8yjDHA=="],
 
