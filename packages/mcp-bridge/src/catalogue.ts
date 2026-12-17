@@ -7,19 +7,16 @@ import {
   type Result,
 } from "@useverbs/sdk";
 
-/** An approved action paired with its provider details. */
 export type CatalogueAction = {
   readonly app: AppInfo;
   readonly definition: ActionDefinition;
 };
 
-/** Identify one action within its provider. */
 export type ActionReference = {
   readonly appId: string;
   readonly action: string;
 };
 
-/** Search the current approved catalogue; an offset is not a snapshot. */
 export type ActionSearch = {
   readonly normalisedQuery: string;
   readonly appId: string | undefined;
@@ -67,7 +64,6 @@ function connectedApp(
   return ok(app);
 }
 
-/** Look up an exact action in current broker state, including its confirmation level. */
 export async function lookupCatalogueAction(
   client: CatalogueClient,
   reference: ActionReference,
@@ -93,11 +89,9 @@ export async function lookupCatalogueAction(
     : ok(action);
 }
 
-/** Treat spaces, underscores, and hyphens as equivalent word separators. */
 export const normaliseQuery = (value: string): string =>
   value.toLowerCase().replace(/[_-]/g, " ").trim().replace(/\s+/g, " ");
 
-/** Choose the title shown in search, describe, and approval prompts. */
 export const actionTitle = (definition: ActionDefinition): string =>
   definition.title ?? definition.annotations?.title ?? definition.name;
 
@@ -124,7 +118,6 @@ function matchScore(
 const compareNames = (left: string, right: string): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
-/** Fetch fresh approved actions and return a bounded, deterministically ranked page. */
 export async function searchCatalogueActions(
   client: CatalogueClient,
   search: ActionSearch,

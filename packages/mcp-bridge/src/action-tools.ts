@@ -36,7 +36,6 @@ const actionReferenceProperties = {
   },
 };
 
-/** Fixed MCP tools for discovering and calling broker actions on demand. */
 export const ACTION_TOOLS: readonly Tool[] = [
   {
     name: SEARCH_ACTIONS,
@@ -281,7 +280,6 @@ async function invokeAction(
     : errorResult(target.error.message);
 }
 
-/** Route an action meta-tool; the caller owns permission prompts and invocation. */
 export function callActionTool(
   client: ActionToolClient,
   name: string,

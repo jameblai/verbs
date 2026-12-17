@@ -167,7 +167,6 @@ async function requestConnection(
     : errorResult(connectionFailureText(connected.error));
 }
 
-/** Route a fixed tool for app discovery or connection consent. */
 export function callManagementTool(
   client: ManagementClient,
   name: string,

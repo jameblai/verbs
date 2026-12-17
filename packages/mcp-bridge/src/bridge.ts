@@ -22,7 +22,6 @@ type BridgeClient = Pick<
   "listApps" | "requestConnection" | "chooseApp" | "listActions" | "invoke"
 >;
 
-/** Serve the fixed MCP tools without caching the action catalogue in the session. */
 export function createBridgeServer(client: BridgeClient): Server {
   const server = new Server(
     { name: "verbs-mcp", version: "0.1.0" },
