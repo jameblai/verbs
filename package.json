@@ -10,11 +10,11 @@
     "oxlint": "1.98.0"
   },
   "scripts": {
-    "build": "bun run --cwd packages/verbs build && bun run --cwd packages/cli build && bun run --cwd packages/mcp-bridge build",
+    "build": "bun run --cwd packages/verbs build && bun run --cwd packages/cli build && bun run --cwd packages/mcp build",
     "format": "bun fmt --no-script . && cargo fmt --all",
     "lint": "oxlint packages",
     "docs:dev": "bun run --cwd docs dev",
     "docs:build": "bun run --cwd docs build",
-    "check": "bun fmt --no-script --check . && cargo fmt --all --check && oxlint --deny-warnings packages examples docs && bun run build && bun run --cwd packages/verbs typecheck && bun run --cwd packages/cli typecheck && bun run --cwd packages/mcp-bridge typecheck && bun run --cwd examples/notes typecheck && bun run --cwd docs typecheck"
+    "check": "bun fmt --no-script --check . && cargo fmt --all --check && oxlint --deny-warnings packages examples docs && bun run build && bun run --cwd packages/verbs typecheck && bun run --cwd packages/cli typecheck && bun run --cwd packages/mcp typecheck && bun run --cwd examples/notes typecheck && bun run --cwd docs typecheck"
   }
 }

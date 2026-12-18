@@ -59,7 +59,7 @@
         "typescript": "^5.7.0",
       },
     },
-    "packages/mcp-bridge": {
+    "packages/mcp": {
       "name": "@useverbs/mcp",
       "version": "0.1.0",
       "bin": {
@@ -390,7 +390,7 @@
 
     "@useverbs/example-notes": ["@useverbs/example-notes@workspace:examples/notes"],
 
-    "@useverbs/mcp": ["@useverbs/mcp@workspace:packages/mcp-bridge"],
+    "@useverbs/mcp": ["@useverbs/mcp@workspace:packages/mcp"],
 
     "@useverbs/sdk": ["@useverbs/sdk@workspace:packages/verbs"],
 

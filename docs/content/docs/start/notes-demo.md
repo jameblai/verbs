@@ -30,7 +30,7 @@ The Verbs Notes window opens. Keep it open while you try the demo.
 
 ## Try it with your assistant
 
-If you set up the [MCP bridge](/start/mcp-bridge), follow its [Try it](/start/mcp-bridge#try-it) steps.
+If you set up the [MCP server](/start/mcp), follow its [Try it](/start/mcp#try-it) steps.
 
 ## Try it with the CLI
 
