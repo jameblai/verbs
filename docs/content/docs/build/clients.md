@@ -19,7 +19,6 @@ npm install @useverbs/sdk
 import { connectClient } from "@useverbs/sdk";
 
 await using client = await connectClient({
-  // Your app ID. Leave `name` out in a Flatpak, where it fails with NameRejected.
   name: "org.example.MyClient",
 });
 ```

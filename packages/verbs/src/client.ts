@@ -60,7 +60,8 @@ export interface ClientOptions extends BusOptions {
   /**
    * App ID to claim with `SetName`, claimed again if the broker
    * restarts. Unsandboxed clients that do not run in a systemd unit of their
-   * own, such as command-line tools, should set it. Sandboxed clients must not.
+   * own, such as command-line tools, should set it. A Flatpak client may set it
+   * only to its own app ID.
    */
   readonly name?: string;
 }

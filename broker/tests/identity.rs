@@ -176,7 +176,7 @@ async fn prompts_name_apps_by_desktop_file_name_or_else_app_id() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn sandboxed_caller_cannot_set_a_name_or_see_which_unconnected_providers_run() {
+async fn sandboxed_caller_cannot_set_another_name_or_see_which_unconnected_providers_run() {
     let _bus = bus_name_lock().await;
     let mut env = Env::new(Answer::Allow);
     env.see_own_process_as_host_unit("org.example.Unlisted");
@@ -193,6 +193,31 @@ async fn sandboxed_caller_cannot_set_a_name_or_see_which_unconnected_providers_r
     let mail = c.app(MAIL).await;
     assert_eq!(dict_bool(&mail, "connected"), Some(false));
     assert!(!mail.contains_key("running") && !mail.contains_key("pending"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sandboxed_caller_may_set_its_own_app_id_and_stays_sandboxed() {
+    let _bus = bus_name_lock().await;
+    let mut env = Env::new(Answer::Allow);
+    env.see_own_process_as_host_unit("org.example.Unlisted");
+    env.add_desktop_file(MAIL, "Mail", true);
+    env.seed_connection_before_start(ASSISTANT, MAIL, &[("search", "none")]);
+    env.start().await;
+    let _mail = start_provider(MAIL, MAIL_ACTIONS).await;
+    wait_until_running(MAIL, true).await;
+    env.see_new_connections_as_flatpak(ASSISTANT);
+    let c = Client::new().await;
+    c.set_name(ASSISTANT).await.unwrap();
+    assert_eq!(
+        err_name(&c.set_name(ASSISTANT).await.unwrap_err()),
+        ACCESS_DENIED
+    );
+    assert_eq!(
+        err_name(&c.list_actions(MAIL).await.unwrap_err()),
+        ACCESS_DENIED
+    );
+    let mail = c.app(MAIL).await;
+    assert!(!mail.contains_key("running"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
