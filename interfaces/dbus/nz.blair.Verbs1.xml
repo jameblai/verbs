@@ -37,7 +37,9 @@
         SetName:
         @app_id: The app ID to use for this D-Bus connection.
 
-        Lets an unsandboxed client choose its app ID. The client MUST call it
+        Lets an unsandboxed client choose its app ID. A Flatpak client may
+        pass its own app ID, which changes nothing, so the same code works
+        inside and outside a sandbox. The client MUST call it
         before any other method except ``OpenSettings``, and it succeeds at
         most once per D-Bus connection. Child processes do not inherit it. If
         the broker restarts, the client calls it again.
@@ -46,7 +48,8 @@
         if there is one, and the app ID otherwise.
 
         Fails with ``org.freedesktop.DBus.Error.AccessDenied`` if the caller
-        is sandboxed or has already called a method other than
+        is a Flatpak passing an app ID other than its own, is in another
+        sandbox or has already called a method other than
         ``OpenSettings``, property reads and the standard ``Properties``, ``Introspectable`` and
         ``Peer`` interfaces, and with
         ``org.freedesktop.DBus.Error.InvalidArgs`` if @app_id is not a valid

@@ -33,10 +33,6 @@ impl Identity {
     pub fn sandboxed(&self) -> bool {
         self.kind == Kind::Flatpak
     }
-
-    pub fn may_set_name(&self) -> bool {
-        self.kind == Kind::Host
-    }
 }
 
 pub fn identify_pid(paths: &Paths, index: &DesktopIndex, pid: u32) -> Identity {

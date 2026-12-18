@@ -26,7 +26,7 @@ flowchart TD
 
 - The broker reads the `name` key from `[Application]` in `/.flatpak-info` relative to the process root. Flatpak writes this file outside the application's control, and the Flatpak D-Bus proxy carries the same file.
 - A Flatpak client or provider needs `--talk-name=nz.blair.Verbs` in its sandbox permissions.
-- Sandboxed callers cannot call `SetName`.
+- A Flatpak caller may call `SetName` only with its own app ID, which changes nothing. This lets the same client code run inside and outside Flatpak.
 - Callers in other detected sandboxes, including Snap and Linyaps, receive an empty app ID and are blocked so the broker never misidentifies them as unsandboxed apps.
 
 ### Unsandboxed apps and scripts

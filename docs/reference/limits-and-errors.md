@@ -50,7 +50,7 @@ Every error thrown by setup functions or returned inside `{ success: false, erro
 | `InvalidAppId`      | App ID is not a valid D-Bus well-known bus name.                                                                                                    |
 | `InvalidArgs`       | Malformed arguments JSON, duplicate keys, unpaired surrogate escapes, nesting over 64 levels, arguments over 1 MiB or `reason` over 256 characters. |
 | `LimitsExceeded`    | Too many open requests or waiting prompts for this client.                                                                                          |
-| `NameRejected`      | Broker rejected `SetName` for a sandboxed caller, invalid name or installed Flatpak app ID.                                                         |
+| `NameRejected`      | Broker rejected `SetName` for a Flatpak passing another app ID, invalid name or installed Flatpak app ID.                                           |
 | `BrokerGone`        | Broker is not running with `reason: "not-running"`, or exited during a call with `reason: "exited"`.                                                |
 | `BrokerError`       | Broker returned an unexpected D-Bus error name.                                                                                                     |
 | `InvalidReply`      | Broker reply or `CallToolResult` JSON did not match the expected shape.                                                                             |

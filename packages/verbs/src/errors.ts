@@ -84,8 +84,9 @@ export class LimitsExceeded extends TaggedError("LimitsExceeded") {
 }
 
 /**
- * The broker refused `SetName`: the client is sandboxed, the name is the app
- * ID of an installed Flatpak, or the broker otherwise rejected it.
+ * The broker refused `SetName`: the client is a Flatpak passing an app ID
+ * other than its own, the name is the app ID of an installed Flatpak, or the
+ * broker otherwise rejected it.
  */
 export class NameRejected extends TaggedError("NameRejected") {
   /**

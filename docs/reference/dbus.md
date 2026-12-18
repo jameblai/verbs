@@ -57,7 +57,7 @@ Both `nz.blair.Verbs1` and `nz.blair.VerbsProvider1` expose a read-only `version
 
 | Member                 | Direction            | Summary                                                                                                  |
 | ---------------------- | -------------------- | -------------------------------------------------------------------------------------------------------- |
-| `SetName`              | Client to broker     | Claims an app ID for an unsandboxed connection.                                                          |
+| `SetName`              | Client to broker     | Claims an app ID for an unsandboxed connection. Flatpaks may pass only their own app ID.                 |
 | `ListApps`             | Client to broker     | Lists installed providers with `name`, `icon`, `connected`, plus `running` and `pending` when permitted. |
 | `RequestConnection`    | Client to broker     | Connects to an app ID, or opens a chooser when empty. Ends with `Finished`.                              |
 | `Disconnect`           | Client to broker     | Removes this client's saved connection to an app ID.                                                     |

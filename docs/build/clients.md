@@ -45,8 +45,7 @@ npm install @useverbs/sdk
 import { connectClient } from "@useverbs/sdk";
 
 await using client = await connectClient({
-  // Pass `name` for unsandboxed CLI clients or scripts without a desktop-matched systemd user unit.
-  // Leave `name` out for Flatpak apps or desktop apps in a desktop-matched systemd user unit.
+  // Your app ID. In a Flatpak, it must match the Flatpak's app ID.
   name: "org.example.MyClient",
 });
 ```

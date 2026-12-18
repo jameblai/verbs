@@ -4,6 +4,7 @@ use super::requests::{InvokeCall, InvokeTarget};
 use super::{INTERFACE_VERSION, Inner, MAX_REASON_CHARS, State, access_denied};
 use crate::actions::Level;
 use crate::bus_name::is_valid_bus_name;
+use crate::identity::Kind;
 use crate::json;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -70,20 +71,33 @@ impl VerbsInterface {
             .peers
             .get_mut(&sender)
             .ok_or_else(|| access_denied("unknown caller"))?;
-        if !peer.identity.may_set_name() {
-            return Err(access_denied("SetName is only for unsandboxed callers"));
+        match peer.identity.kind {
+            Kind::Host => {}
+            Kind::Flatpak if peer.identity.app_id == app_id => {}
+            Kind::Flatpak => {
+                return Err(access_denied(
+                    "a sandboxed caller can only pass its own app ID to SetName",
+                ));
+            }
+            Kind::OtherSandbox | Kind::Unknown => {
+                return Err(access_denied(
+                    "SetName is only for unsandboxed and Flatpak callers",
+                ));
+            }
         }
         if !peer.set_name_allowed {
             return Err(access_denied(
                 "SetName must be the first method, called at most once",
             ));
         }
-        if !is_valid_bus_name(&app_id) || inner.cfg.paths.is_installed_flatpak(&app_id) {
-            return Err(fdo::Error::InvalidArgs(
-                "not a valid app ID for this caller".into(),
-            ));
+        if peer.identity.kind == Kind::Host {
+            if !is_valid_bus_name(&app_id) || inner.cfg.paths.is_installed_flatpak(&app_id) {
+                return Err(fdo::Error::InvalidArgs(
+                    "not a valid app ID for this caller".into(),
+                ));
+            }
+            peer.set_name = Some(app_id);
         }
-        peer.set_name = Some(app_id);
         peer.set_name_allowed = false;
         Ok(())
     }
