@@ -45,7 +45,6 @@ npm install @useverbs/sdk
 import { connectClient } from "@useverbs/sdk";
 
 await using client = await connectClient({
-  // Your app ID. In a Flatpak, it must match the Flatpak's app ID.
   name: "org.example.MyClient",
 });
 ```
