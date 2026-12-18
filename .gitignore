@@ -2,7 +2,9 @@ node_modules/
 dist/
 target/
 *.log
-docs/.vitepress/cache/
-docs/.vitepress/dist/
+docs/.next/
+docs/out/
+docs/.source/
+docs/next-env.d.ts
 docs/public/dbus/
 docs/public/schema/

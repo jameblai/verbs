@@ -1,0 +1,61 @@
+---
+title: What is Verbs
+description: Let AI assistants and scripts use the apps on your Linux desktop, with your permission.
+---
+
+Verbs lets apps on your Linux desktop offer **actions**, such as "search messages" or "create a note", to programs that act for you, such as AI assistants, launchers and scripts. You choose which programs can use which apps, and Verbs asks you before risky actions run.
+
+Actions run inside the app you already have open and signed in to. There is no cloud server to set up and no second sign-in.
+
+```mermaid
+flowchart LR
+    client["Assistant or script"]
+    broker["Verbs"]
+    provider["App, such as Mail"]
+    you(["You"])
+
+    client -- "Calls an action" --> broker
+    broker -- "Forwards approved calls" --> provider
+    broker -. "Asks before risky actions" .-> you
+```
+
+## The parts of Verbs
+
+- **Client**: a program that calls actions, such as an AI assistant or a script.
+- **Provider**: an app that offers actions, such as a mail or notes app. Apps add Verbs support to become providers.
+- **Broker**: the Verbs service in your desktop session. It sits between clients and providers, checks who is calling and shows the prompts. Clients never talk to providers directly.
+- **Connection**: your permission for one client to use one provider's actions. You approve it once and can remove it at any time in Verbs Settings.
+- **App ID**: the name that identifies an app, such as `org.example.Mail`. Verbs saves connections under the app IDs of the client and the provider.
+
+## When Verbs asks you
+
+The first time a client wants to use an app, the broker shows a **connection prompt** listing the app's actions. Nothing happens until you click **Allow**.
+
+![Connection prompt asking whether to allow Claude to use Mail, grouping actions by confirmation level and showing Claude's reason](/screenshots/connection-prompt.png)
+
+After that, each action has a **confirmation level** chosen by the app:
+
+| Level    | Examples                                      | What happens                                                      |
+| -------- | --------------------------------------------- | ----------------------------------------------------------------- |
+| `none`   | Reading messages, pausing music               | Runs without asking.                                              |
+| `prompt` | Creating a note, moving a file to the trash   | The assistant should ask you first, in its own chat or dialog.    |
+| `always` | Sending an email, deleting a file permanently | The broker shows you the exact details every time before it runs. |
+
+See [Connections and confirmation](/concepts/connections-and-confirmation) for the full rules.
+
+## Next steps
+
+<Cards>
+  <Card title="Install" href="/start/install">
+    Install the broker in your desktop session.
+  </Card>
+  <Card title="MCP bridge" href="/start/mcp-bridge">
+    Let Claude, Cursor and other MCP clients use your apps.
+  </Card>
+  <Card title="Notes demo" href="/start/notes-demo">
+    Try Verbs with an example notes app.
+  </Card>
+  <Card title="Build apps" href="/build">
+    Add Verbs actions to your own app, or call them from your own client.
+  </Card>
+</Cards>

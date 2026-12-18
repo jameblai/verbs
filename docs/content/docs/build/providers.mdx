@@ -1,0 +1,222 @@
+---
+title: Providers
+description: Expose actions from your desktop app to assistants and scripts with @useverbs/sdk.
+---
+
+A provider is a desktop app that offers actions to clients through the Verbs broker. `@useverbs/sdk` registers your app with the broker, accepts calls only from the broker, checks arguments against your schemas and formats results.
+
+## Quick start
+
+This is the smallest complete provider: one action that returns a greeting.
+
+Install the SDK and Zod:
+
+```sh
+npm install @useverbs/sdk zod
+```
+
+Save this as `provider.ts`:
+
+```ts
+import { createProvider, defineAction } from "@useverbs/sdk";
+import { z } from "zod";
+
+const greet = defineAction({
+  title: "Greet",
+  description: "Returns a greeting for a name.",
+  input: z.object({
+    name: z.string().describe("Who to greet."),
+  }),
+  confirmation: "none",
+  handler: ({ name }) => `Hello, ${name}!`,
+});
+
+await createProvider({
+  appId: "org.example.Hello",
+  actions: { greet },
+});
+```
+
+The broker only finds apps that have a desktop file declaring `Implements=nz.blair.VerbsProvider1;`. Create one for `org.example.Hello`, replacing `/path/to/provider.ts`:
+
+```sh
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/org.example.Hello.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Hello
+Exec=bun /path/to/provider.ts
+NoDisplay=true
+Implements=nz.blair.VerbsProvider1;
+EOF
+```
+
+Start the provider with `bun provider.ts`, or `node provider.ts` on Node.js 22.18 or later. Leave it running and call the action from another terminal with the [CLI](/start/cli):
+
+```sh
+verbs connect org.example.Hello --reason "Try my provider"
+verbs call org.example.Hello greet --arg name=Ada
+```
+
+The connection prompt lists **Greet**. After you click **Allow**, the call prints `Hello, Ada!`.
+
+## Define actions with Zod 4.2+
+
+Use `defineAction` to pair a schema with a handler. Every action has an `input` schema with an object root and a `confirmation` level of `"none"`, `"prompt"` or `"always"`. If you omit `confirmation`, it defaults to `"always"`. See [Choosing confirmation levels](/build/confirmation-levels) to pick one.
+
+```ts
+import { createProvider, defineAction, fail } from "@useverbs/sdk";
+import { z } from "zod";
+
+const NoteResult = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+});
+
+const readNote = defineAction({
+  title: "Read note",
+  description: "Reads a note's title and text.",
+  input: z.object({
+    id: z.string().describe("The note ID from list_notes or search_notes."),
+  }),
+  output: NoteResult,
+  annotations: { readOnlyHint: true },
+  confirmation: "none",
+  handler: ({ id }) => {
+    const note = notes.get(id);
+    if (!note) return fail(`No note has the ID ${id}`);
+    return note;
+  },
+});
+
+const shareNote = defineAction({
+  title: "Share note",
+  description: "Shares a note with another person by email.",
+  input: z.object({
+    id: z.string().describe("The note ID."),
+    email: z.email().describe("Recipient email address."),
+  }),
+  output: NoteResult,
+  annotations: { openWorldHint: true },
+  confirmation: "always",
+  handler: ({ id, email }, context) => {
+    console.log(`${context.callerAppId} shared ${id} with ${email}`);
+    const note = notes.share(id, email);
+    return note ?? fail(`No note has the ID ${id}`);
+  },
+});
+```
+
+### Return values and errors
+
+- Return a `string` for a plain text result with `{ content: [{ type: "text", text }] }`.
+- Return an object matching `output` for a structured result. `@useverbs/sdk` validates the return value against `output` and sends both `structuredContent` and a JSON text copy in `content`.
+- Return `fail(message)` when the action ran and failed for a user-facing reason, such as a missing note ID. The client receives `isError: true` with `message`. Keep secrets out of `message`.
+- Throw only for bugs. When a handler throws or returns an object that does not match `output`, `@useverbs/sdk` passes the error to `onError` and sends a generic `Failed` D-Bus error without leaking the exception message.
+- Invalid arguments never reach your handler. `@useverbs/sdk` returns an `isError: true` result describing the schema issues.
+
+### Handler context
+
+Each handler receives a second argument, `context`:
+
+| Field             | Type                  | Meaning                                                                                    |
+| ----------------- | --------------------- | ------------------------------------------------------------------------------------------ |
+| `callerAppId`     | `string`              | App ID of the client, for display or logging.                                              |
+| `activationToken` | `string \| undefined` | Activation token passed by the client for raising a window.                                |
+| `rawArguments`    | `string`              | Raw JSON string sent by the client, useful for numbers beyond JavaScript double precision. |
+| `signal`          | `AbortSignal`         | Aborts when the provider closes or the broker leaves the bus.                              |
+
+## Start the provider and update actions at runtime
+
+`createProvider` connects to the session bus, exports `nz.blair.VerbsProvider1` on the app ID's object path and claims the app ID as a bus name. For `nz.blair.VerbsNotes`, the object path is `/nz/blair/VerbsNotes`.
+
+```ts
+const provider = await createProvider({
+  appId: "nz.blair.VerbsNotes",
+  actions: {
+    read_note: readNote,
+    share_note: shareNote,
+  },
+  onError: (error, action) => {
+    console.error(action ?? "bus", error);
+  },
+});
+
+// Later, when the user changes a setting or signs in:
+await provider.setActions({
+  read_note: readNote,
+});
+
+// On shutdown (or use `await using provider = await createProvider(...)`):
+await provider.close();
+```
+
+`setActions` replaces the full action map and calls `NotifyActionsChanged` on the broker. If validation fails due to an invalid action name or an action list over 4 MiB, `setActions` throws and keeps the previous actions.
+
+If `createProvider` fails, narrow the thrown value with `isCreateProviderError(error)`. See [Provider errors](/reference/limits-and-errors#provider-errors) for each cause.
+
+<Callout title="Note">
+
+`createProvider` claims `appId` as a bus name on its own D-Bus connection. Applications whose toolkit already owns `appId` on another connection, such as `GApplication`, must export `nz.blair.VerbsProvider1` on that connection instead of calling `createProvider`.
+
+</Callout>
+
+## Declare the provider in a desktop file
+
+The broker discovers installed providers from desktop files containing `Implements=nz.blair.VerbsProvider1;`. Use `desktopEntry` to generate one and install it as `$XDG_DATA_HOME/applications/<appId>.desktop`:
+
+```ts
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { desktopEntry } from "@useverbs/sdk";
+
+const appId = "nz.blair.VerbsNotes";
+const dir = join(
+  process.env["XDG_DATA_HOME"] || join(homedir(), ".local/share"),
+  "applications",
+);
+mkdirSync(dir, { recursive: true });
+
+writeFileSync(
+  join(dir, `${appId}.desktop`),
+  desktopEntry({
+    appId,
+    name: "Verbs Notes",
+    comment: "Notes that assistants can read and change through Verbs",
+    icon: "accessories-text-editor",
+    exec: ["/usr/bin/verbs-notes"],
+  }),
+);
+```
+
+## Using Electron
+
+In Electron, call `createProvider` from the main process after `app.whenReady()`, guard single-instance ownership with `app.requestSingleInstanceLock()` and close the provider on `before-quit`:
+
+```ts
+import { createProvider, type Provider } from "@useverbs/sdk";
+import { app, BrowserWindow } from "electron";
+
+if (!app.requestSingleInstanceLock()) app.exit();
+
+let provider: Provider | undefined;
+
+app.on("before-quit", () => {
+  void provider?.close();
+});
+
+app.whenReady().then(async () => {
+  const window = new BrowserWindow({ width: 760, height: 680 });
+  await window.loadFile("index.html");
+
+  provider = await createProvider({
+    appId: "nz.blair.VerbsNotes",
+    actions: { read_note: readNote },
+    onError: (error, action) => console.error(action ?? "bus", error),
+  });
+});
+```
+
+When bundling `@useverbs/sdk` for Node or Electron, mark `x11` as external, for example with `esbuild --external:x11` or `bun build --external x11`.
