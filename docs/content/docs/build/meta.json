@@ -1,0 +1,10 @@
+{
+  "title": "Build apps",
+  "defaultOpen": true,
+  "pages": [
+    "providers",
+    "confirmation-levels",
+    "clients",
+    "actions-and-schemas"
+  ]
+}

@@ -24,7 +24,7 @@ jobs:
       - uses: ayeressian/bunnycdn-storage-deploy@251c77f4b9e7e683ad00086de2bef5770c3386b2
         with:
           upload: "true"
-          source: docs/.vitepress/dist
+          source: docs/out
           storageEndpoint: ${{ vars.BUNNY_STORAGE_HOST }}
           storageZoneName: ${{ vars.BUNNY_STORAGE_ZONE }}
           storagePassword: ${{ secrets.BUNNY_STORAGE_ACCESS_KEY }}

@@ -4,12 +4,27 @@
   "type": "module",
   "scripts": {
     "sync-assets": "rm -rf public/dbus public/schema && mkdir -p public && cp -R ../interfaces/dbus ../interfaces/schema public/",
-    "dev": "bun run sync-assets && vitepress dev",
-    "build": "bun run sync-assets && vitepress build"
+    "dev": "bun run sync-assets && next dev",
+    "build": "bun run sync-assets && next build && bun scripts/copy-legacy-html-urls.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "fumadocs-core": "17.0.1",
+    "fumadocs-mdx": "16.1.4",
+    "fumadocs-ui": "17.0.1",
+    "next": "16.5.0",
+    "pele": "^1.13.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "mermaid": "^11.12.0",
-    "vitepress": "^1.6.4",
-    "vitepress-plugin-mermaid": "^2.0.17"
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2"
   }
 }

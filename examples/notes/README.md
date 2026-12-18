@@ -1,6 +1,6 @@
 # Verbs Notes
 
-Verbs Notes is a demo Electron notes app that acts as a Verbs provider with app ID `nz.blair.VerbsNotes`. See [the Notes demo docs](../../docs/start/notes-demo.md) for the full walkthrough.
+Verbs Notes is a demo Electron notes app that acts as a Verbs provider with app ID `nz.blair.VerbsNotes`. See [the Notes demo docs](https://verbs.blair.nz/start/notes-demo/) for the full walkthrough.
 
 ## Quick start
 

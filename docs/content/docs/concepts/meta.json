@@ -1,0 +1,5 @@
+{
+  "title": "How it works",
+  "defaultOpen": true,
+  "pages": ["connections-and-confirmation", "prompts", "identity-and-security"]
+}
