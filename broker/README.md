@@ -2,7 +2,7 @@
 
 This crate implements the Verbs user-session broker and exports `nz.blair.Verbs1` on `nz.blair.Verbs`. The GTK 4 helpers `verbs-prompter` and `verbs-settings` in [`ui/`](../ui) draw prompt and settings windows.
 
-See [the install guide](../docs/start/install.md) for full install instructions.
+To install the broker in your user session, run `./install.sh` from the repository root. See [the install guide](https://verbs.blair.nz/start/install/) for details.
 
 ## Building
 

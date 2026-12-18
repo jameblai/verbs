@@ -1,0 +1,5 @@
+{
+  "title": "Start here",
+  "defaultOpen": true,
+  "pages": ["install", "mcp-bridge", "cli", "notes-demo"]
+}

@@ -1,16 +1,14 @@
 # @useverbs/cli
 
-`@useverbs/cli` is a command-line Verbs client for scripts and testing. It connects to the [Verbs broker](https://verbs.blair.nz/start/install.html) in your Linux desktop session. See [the CLI docs](https://verbs.blair.nz/start/cli.html) for full usage and exit codes.
+`@useverbs/cli` is a command-line Verbs client for scripts and testing. It connects to the [Verbs broker](https://verbs.blair.nz/start/install/) in your Linux desktop session. See [the CLI docs](https://verbs.blair.nz/start/cli/) for full usage and exit codes.
 
-Install the `verbs` command globally with npm or Bun:
+Install the `verbs` command globally:
 
 ```sh
 npm install -g @useverbs/cli
-# or
-bun install -g @useverbs/cli
 ```
 
-Running `verbs` directly requires Node.js 22+, even if you installed it with Bun. To run without a global install, use `npx @useverbs/cli@latest apps` (Node.js 22+) or `bunx --bun @useverbs/cli@latest apps` (Bun).
+The CLI needs Node.js 22+. To run it without a global install, use `npx @useverbs/cli@latest apps`.
 
 ```sh
 verbs apps
