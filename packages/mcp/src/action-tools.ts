@@ -72,7 +72,7 @@ export const ACTION_TOOLS: readonly Tool[] = [
     name: CALL_ACTION,
     title: "Call an action",
     description:
-      "Call one approved action with arguments matching its schema. If the action has confirmation 'prompt' and the bridge cannot ask via MCP form elicitation, ask the user in chat and call only if they agree. For confirmation 'always', the system asks on every call.",
+      "Call one approved action with arguments matching its schema. If the action has confirmation 'prompt' and the server cannot ask via MCP form elicitation, ask the user in chat and call only if they agree. For confirmation 'always', the system asks on every call.",
     inputSchema: {
       type: "object",
       properties: {
@@ -210,8 +210,8 @@ function approvalInstructions(
       return "No action approval is needed.";
     case "prompt":
       return canElicit
-        ? "The bridge asks the user via MCP form elicitation before calling."
-        : "Ask the user in chat before calling, and call only if they agree. The bridge cannot ask via MCP form elicitation.";
+        ? "The server asks the user via MCP form elicitation before calling."
+        : "Ask the user in chat before calling, and call only if they agree. The server cannot ask via MCP form elicitation.";
     case "always":
       return "The system asks the user for permission on every call.";
     default:
